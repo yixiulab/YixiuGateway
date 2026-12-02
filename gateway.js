@@ -170,15 +170,119 @@ async function handleChat(req, res) {
   res.end(lastError ? lastError.body : '{"error":{"message":"all providers failed"}}');
 }
 
+const QUOTA = cfg.quota || {
+  cloudflare: { kind: 'neurons', daily: 10000, reset: '00:00 UTC', prices: {
+    '@cf/meta/llama-4-scout-17b-16e-instruct': { in: 24545, out: 77273 },
+    '@cf/meta/llama-3.2-3b-instruct': { in: 4625, out: 30475 } } },
+  cohere: { kind: 'monthlyCalls', monthly: 1000 },
+  nvidia: { kind: 'rpm', rpm: 40 },
+};
+
+function readStats() {
+  const now = new Date();
+  const dayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+  const per = {};
+  const recent = [];
+  let lines = [];
+  try { lines = fs.readFileSync(LOG_FILE, 'utf8').trim().split('\n'); } catch (_) {}
+  for (const line of lines) {
+    let e; try { e = JSON.parse(line); } catch (_) { continue; }
+    const t = Date.parse(e.t);
+    const pid = String(e.served || '').split('/')[0];
+    if (!per[pid]) per[pid] = { today: 0, todayOk: 0, month: 0, inTok: 0, outTok: 0, neurons: 0, msSum: 0, lastStatus: null, lastAt: null };
+    const s = per[pid];
+    if (t >= monthStart) s.month++;
+    if (t >= dayStart) {
+      s.today++;
+      if (e.status >= 200 && e.status < 300) s.todayOk++;
+      const u = e.usage || {};
+      s.inTok += u.prompt_tokens || 0; s.outTok += u.completion_tokens || 0;
+      s.msSum += e.ms || 0;
+      const price = QUOTA[pid] && QUOTA[pid].prices && QUOTA[pid].prices[String(e.served).slice(pid.length + 1)];
+      if (price) s.neurons += ((u.prompt_tokens || 0) * price.in + (u.completion_tokens || 0) * price.out) / 1e6;
+    }
+    s.lastStatus = e.status; s.lastAt = e.t;
+    recent.push(e);
+  }
+  return { per, recent: recent.slice(-20).reverse() };
+}
+
+const DASHBOARD = `<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YixiuGateway</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;background:#0f1419;color:#e6edf3}
+header{padding:20px 24px 8px}h1{font-size:20px;margin:0}h1 span{color:#3fb68b}.sub{color:#8b98a5;font-size:13px;margin-top:4px}
+main{padding:16px 24px 32px;max-width:1080px;margin:0 auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.card{background:#161d26;border:1px solid #26303c;border-radius:12px;padding:16px}
+.card h2{font-size:15px;margin:0 0 2px}.model{color:#8b98a5;font-size:12px;word-break:break-all}
+.big{font-size:26px;font-weight:600;margin:10px 0 2px}.lbl{color:#8b98a5;font-size:12px}
+.bar{height:8px;background:#26303c;border-radius:4px;margin:10px 0 6px;overflow:hidden}.bar i{display:block;height:100%;background:#3fb68b}
+.bar.warn i{background:#d8a13a}.bar.bad i{background:#d85a4a}
+.row{display:flex;justify-content:space-between;font-size:13px;padding:3px 0;color:#c9d4de}.row b{color:#fff;font-weight:600}
+.ok{color:#3fb68b}.err{color:#d85a4a}
+section{margin-top:22px}section h3{font-size:15px;margin:0 0 10px}
+table{width:100%;border-collapse:collapse;font-size:12.5px;background:#161d26;border:1px solid #26303c;border-radius:12px;overflow:hidden}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #202a36}th{color:#8b98a5;font-weight:500}
+.order{display:flex;flex-wrap:wrap;gap:8px}.chip{background:#161d26;border:1px solid #26303c;border-radius:999px;padding:6px 12px;font-size:13px}.chip b{color:#3fb68b}
+#login{max-width:360px;margin:60px auto;background:#161d26;border:1px solid #26303c;border-radius:12px;padding:20px}
+input{width:100%;padding:10px;border-radius:8px;border:1px solid #26303c;background:#0f1419;color:#fff;margin:10px 0}
+button{width:100%;padding:10px;border:0;border-radius:8px;background:#3fb68b;color:#06281b;font-weight:600;cursor:pointer}
+</style></head><body>
+<div id="login" style="display:none"><h1>Yixiu<span>Gateway</span></h1><p class="sub">输入网关令牌查看用量</p><input id="tok" type="password" placeholder="gateway token"><button onclick="saveTok()">进入</button></div>
+<div id="app" style="display:none"><header><h1>Yixiu<span>Gateway</span></h1><div class="sub" id="updated"></div></header><main>
+<section><h3>调度顺序 · group/free-eco</h3><div class="order" id="order"></div></section>
+<section><h3>供应商与额度（估算）</h3><div class="cards" id="cards"></div></section>
+<section><h3>最近请求</h3><table><thead><tr><th>时间</th><th>实际服务</th><th>状态</th><th>耗时</th><th>Tokens</th></tr></thead><tbody id="recent"></tbody></table></section>
+</main></div>
+<script>
+let tok = localStorage.getItem('yg-token') || '';
+function saveTok(){ tok = document.getElementById('tok').value.trim(); localStorage.setItem('yg-token', tok); load(); }
+async function load(){
+  const r = await fetch('/api/stats', { headers: tok ? { Authorization: 'Bearer ' + tok } : {} });
+  if (r.status === 401) { document.getElementById('login').style.display='block'; document.getElementById('app').style.display='none'; return; }
+  const d = await r.json();
+  document.getElementById('login').style.display='none'; document.getElementById('app').style.display='block';
+  document.getElementById('updated').textContent = '更新于 ' + new Date().toLocaleTimeString() + ' · 额度为按用量估算，官方余量以各站控制台为准';
+  document.getElementById('order').innerHTML = d.order.map((m,i)=>'<span class="chip"><b>'+(i+1)+'</b> '+m+'</span>').join('');
+  document.getElementById('cards').innerHTML = d.providers.map(p=>{
+    let bar='', note='';
+    if (p.quota && p.quota.kind==='neurons'){ const pct=Math.min(100, p.stats.neurons/p.quota.daily*100); bar='<div class="bar '+(pct>85?'bad':pct>60?'warn':'')+'"><i style="width:'+pct+'%"></i></div>'; note='今日约 '+Math.round(p.stats.neurons)+' / '+p.quota.daily+' Neurons · '+p.quota.reset+' 重置'; }
+    if (p.quota && p.quota.kind==='monthlyCalls'){ const pct=Math.min(100, p.stats.month/p.quota.monthly*100); bar='<div class="bar '+(pct>85?'bad':pct>60?'warn':'')+'"><i style="width:'+pct+'%"></i></div>'; note='本月 '+p.stats.month+' / 约 '+p.quota.monthly+' 次'; }
+    if (p.quota && p.quota.kind==='rpm'){ note='无公布日上限 · 限速约 '+p.quota.rpm+' 次/分钟'; }
+    const st = p.stats.lastStatus==null?'—':(p.stats.lastStatus<300?'<span class="ok">'+p.stats.lastStatus+'</span>':'<span class="err">'+p.stats.lastStatus+'</span>');
+    return '<div class="card"><h2>'+p.id+'</h2><div class="model">'+p.models.join('<br>')+'</div><div class="big">'+p.stats.today+'</div><div class="lbl">今日调用（成功 '+p.stats.todayOk+'）</div>'+bar+'<div class="lbl">'+note+'</div>'
+      +'<div class="row"><span>今日 Tokens</span><b>'+(p.stats.inTok+p.stats.outTok).toLocaleString()+'</b></div>'
+      +'<div class="row"><span>平均耗时</span><b>'+(p.stats.today?Math.round(p.stats.msSum/p.stats.today/100)/10+'s':'—')+'</b></div>'
+      +'<div class="row"><span>最近状态</span><b>'+st+'</b></div></div>';
+  }).join('');
+  document.getElementById('recent').innerHTML = d.recent.map(e=>'<tr><td>'+new Date(e.t).toLocaleTimeString()+'</td><td>'+e.served+'</td><td>'+(e.status<300?'<span class="ok">'+e.status+'</span>':'<span class="err">'+e.status+'</span>')+'</td><td>'+(Math.round(e.ms/100)/10)+'s</td><td>'+(e.usage?e.usage.total_tokens:'—')+'</td></tr>').join('');
+}
+load(); setInterval(load, 10000);
+</script></body></html>`;
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/health') { sendJson(res, 200, { ok: true }); return; }
+  if (url.pathname === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(DASHBOARD); return; }
   if (!authorized(req)) { sendJson(res, 401, { error: { message: 'unauthorized' } }); return; }
   if (req.method === 'GET' && url.pathname === '/v1/models') {
     const data = [];
     for (const name of Object.keys(groups)) data.push({ id: 'group/' + name, object: 'model', owned_by: 'yixiu-gateway' });
     for (const p of cfg.providers || []) for (const m of p.models || []) data.push({ id: p.id + '/' + m, object: 'model', owned_by: p.id });
     sendJson(res, 200, { object: 'list', data });
+    return;
+  }
+  if (req.method === 'GET' && url.pathname === '/api/stats') {
+    const { per, recent } = readStats();
+    sendJson(res, 200, {
+      order: groups['free-eco'] || [],
+      providers: (cfg.providers || []).map(p => ({
+        id: p.id, models: p.models || [], quota: QUOTA[p.id] || null,
+        stats: per[p.id] || { today: 0, todayOk: 0, month: 0, inTok: 0, outTok: 0, neurons: 0, msSum: 0, lastStatus: null },
+      })),
+      recent,
+    });
     return;
   }
   if (req.method === 'POST' && url.pathname === '/v1/chat/completions') { handleChat(req, res); return; }
