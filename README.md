@@ -1,0 +1,30 @@
+# YixiuGateway
+
+A small, auditable OpenAI-compatible routing gateway. One file, Node.js standard library only — no dependencies to audit, no telemetry, no update checks, no outbound calls except to the providers in your own config.
+
+## Why
+
+Big gateways (thousands of files) cannot be fully reviewed by their users. This gateway does only what a personal multi-provider setup needs:
+
+- `POST /v1/chat/completions` — OpenAI-compatible, streaming passthrough supported
+- `GET /v1/models` — lists your groups and models
+- Routing groups with ordered fallback: try providers in order, move to the next on 429 / 5xx / timeout
+- Optional gateway token (Bearer), required automatically when listening beyond localhost
+- Usage log (JSONL) with metadata only — never prompt content, never API keys
+- Optional redaction of emails and secret-looking strings before sending upstream
+
+## Quick start
+
+1. Copy `config.example.json` to `config.json` and fill in your providers (keys can come from environment variables via `apiKeyEnv`).
+2. Run: `node gateway.js`
+3. Point any OpenAI-compatible client at `http://127.0.0.1:3427/v1`, model `group/free-eco`.
+
+## Security notes
+
+- Keep `config.json` private; prefer `apiKeyEnv` so keys stay out of files.
+- For LAN access set `gatewayToken` and put it in your client's API-key field.
+- Free provider tiers may log inputs for product improvement — never send passwords, documents, or other sensitive content through free tiers.
+
+## License
+
+MIT
