@@ -118,6 +118,7 @@ function sendJson(res, status, obj) {
 }
 
 function authorized(req) {
+  if (cfg.requireToken === false) return true;
   if (!TOKEN) return true;
   const h = req.headers.authorization || '';
   const given = h.startsWith('Bearer ') ? h.slice(7) : '';
