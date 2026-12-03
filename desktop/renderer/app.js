@@ -31,7 +31,7 @@ async function load(){
     $('requestSummary').textContent='今日 '+state.totals.todayCalls+' 次 · 成功 '+state.totals.todayOk+' 次';
     document.querySelectorAll('.modeBtn').forEach(b=>b.classList.toggle('active', b.dataset.mode===state.routingMode));
     $('modeLabel').textContent=state.routingMode==='balanced'?'均衡模式（按今日调用数分摊）':'顺序模式（按顺序逐个尝试）';
-    renderQuota(); renderProviders(); renderRecent();
+    renderQuota(); renderProviders(); renderRecent(); renderGlobalModels();
   }catch(e){ $('sideStatus').innerHTML='<span class="dot"></span>未连接'; toast('网关未连接：'+e.message); }
 }
 function renderQuota(){
@@ -82,6 +82,19 @@ function renderProviders(){
       tbody.appendChild(tr);
     }
     table.appendChild(tbody); div.appendChild(table); wrap.appendChild(div);
+  }
+}
+function renderGlobalModels(){
+  const wrap=$('globalModels'); if(!wrap||wrap.dataset.done) return; wrap.dataset.done='1';
+  const families=[{key:'nvidia',label:'NVIDIA',match:p=>p.id==='nvidia'},{key:'cohere',label:'Cohere',match:p=>p.id==='cohere'},{key:'cloudflare',label:'Cloudflare（全部账号）',match:p=>p.id.startsWith('cloudflare')}];
+  wrap.innerHTML='<strong>全局模型选择</strong><div class="muted">按类别勾选，一次应用到该类别全部账号。</div>';
+  for(const f of families){
+    const members=state.providers.filter(f.match); if(!members.length) continue;
+    const div=document.createElement('div'); div.style.marginTop='8px';
+    div.innerHTML=`<strong>${esc(f.label)}</strong> <button class="btn soft small">拉取模型</button><div class="famPanel"></div>`;
+    const panel=div.querySelector('.famPanel');
+    div.querySelector('button').addEventListener('click', async ()=>{ panel.innerHTML='<div class="muted">正在拉取…</div>'; try{ const r=await api('/api/models/fetch',{providerId:members[0].id}); panel.innerHTML=r.models.map(m=>`<label class="modelItem"><input type="checkbox" value="${esc(m.id)}" ${m.selected?'checked':''}> <span>${esc(m.id)}</span> <span class="pill gray">${esc(m.tier.label)}</span></label>`).join('')+'<div style="margin-top:6px"><button class="btn small famSave">保存到全部账号</button></div>'; panel.querySelector('.famSave').addEventListener('click', async ()=>{ const models=[...panel.querySelectorAll('input:checked')].map(x=>x.value); for(const p of members){ await api('/api/models/apply',{providerId:p.id,models}); } toast(f.label+' 模型已保存'); delete wrap.dataset.done; load(); }); }catch(e){ panel.innerHTML='<div class="muted">'+esc(e.message)+'</div>'; } });
+    wrap.appendChild(div);
   }
 }
 async function saveProviderOrder(wrap){ const providerIds=[...wrap.querySelectorAll('.provider[data-provider-id]')].map(x=>x.dataset.providerId); await api('/api/providers/reorder',{providerIds}); toast('供应商顺序已保存'); }
