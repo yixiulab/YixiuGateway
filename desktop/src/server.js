@@ -284,6 +284,52 @@ function publicState() {
     tunnel: { status: tunnel.status, url: tunnel.url, startedAt: tunnel.startedAt, error: tunnel.error }
   };
 }
+function tierOf(model) {
+  const m = String(model || '').toLowerCase();
+  if (/coder|code/.test(m)) return { code: 'code', label: '代码' };
+  if (/120b|405b|ultra|super-vl|command-a|gpt-oss-120|70b/.test(m)) return { code: 'high', label: '高思考' };
+  if (/lightning|flash|mini|3b|8b|nano/.test(m)) return { code: 'fast', label: '快速/省额度' };
+  if (/32b|27b|20b|26b|pro|large|scout/.test(m)) return { code: 'mid', label: '均衡' };
+  return { code: 'mid', label: '均衡' };
+}
+async function fetchProviderModels(providerId) {
+  const p = providerById(providerId); if (!p) throw new Error('供应商不存在');
+  const k = (p.keys || []).find(x => x.value && x.enabled !== false) || (p.keys || []).find(x => x.value);
+  let ids = [];
+  if (p.baseUrl && k) {
+    try {
+      const r = await fetchJson(upstreamUrl(p.baseUrl, '/models'), { method: 'GET', headers: { Authorization: 'Bearer ' + k.value }, timeout: 30000 });
+      const arr = (r.json && (r.json.data || r.json.models)) || [];
+      ids = arr.map(x => typeof x === 'string' ? x : (x.id || x.name || '')).filter(Boolean);
+    } catch {}
+  }
+  if (!ids.length) ids = ((KNOWN[p.id] || {}).models || p.models || []).slice();
+  const uniq = [...new Set([...(p.models || []), ...ids])];
+  return uniq.map(id => ({ id, tier: tierOf(id), selected: (p.models || []).includes(id) }));
+}
+function applyModels(providerId, models) {
+  const p = providerById(providerId); if (!p) throw new Error('供应商不存在');
+  const list = [...new Set((models || []).map(x => String(x).trim()).filter(Boolean))];
+  if (!list.length) throw new Error('至少选一个模型');
+  p.models = list;
+  const idx = cfg.routes.findIndex(r => r.provider === p.id);
+  cfg.routes = cfg.routes.filter(r => r.provider !== p.id);
+  const add = list.map(model => ({ provider: p.id, model, enabled: true }));
+  if (idx >= 0) cfg.routes.splice(idx, 0, ...add); else cfg.routes.push(...add);
+  saveConfig();
+  return { models: list };
+}
+async function presetModels(providerId, preset) {
+  const models = await fetchProviderModels(providerId);
+  const by = code => models.filter(m => m.tier.code === code).map(m => m.id);
+  let pick = [];
+  if (preset === 'fast') pick = [...by('fast'), ...by('mid')].slice(0, 2);
+  else if (preset === 'eco') pick = [...by('fast')].slice(0, 1);
+  else if (preset === 'thinking') pick = [...by('high'), ...by('mid')].slice(0, 2);
+  else pick = [...by('high'), ...by('mid'), ...by('fast')].slice(0, 2);
+  if (!pick.length && models.length) pick = [models[0].id];
+  return applyModels(providerId, pick);
+}
 async function testKey(providerId, keyId) {
   const p = providerById(providerId); const k = keyById(providerId, keyId);
   if (!p || !k) throw new Error('找不到这个 Key');
@@ -418,6 +464,9 @@ function start(options = {}) {
       if (u.pathname === '/api/keys/reorder' && req.method === 'POST') { const b = await readBody(req); const p = providerById(b.providerId); if (p && Array.isArray(b.keyIds)) { const map = new Map(p.keys.map(k => [k.id, k])); const ordered = b.keyIds.map(x => map.get(x)).filter(Boolean); for (const k of p.keys) if (!ordered.includes(k)) ordered.push(k); ordered.forEach((k, i) => k.priority = i + 1); p.keys = ordered; saveConfig(); } sendJson(res, 200, { ok: true }); return; }
       if (u.pathname === '/api/providers/reorder' && req.method === 'POST') { const b = await readBody(req); if (Array.isArray(b.providerIds)) { const map = new Map(cfg.providers.map(x => [x.id, x])); const ordered = b.providerIds.map(x => map.get(x)).filter(Boolean); for (const x of cfg.providers) if (!ordered.includes(x)) ordered.push(x); cfg.providers = ordered; const rank = new Map(ordered.map((x, i) => [x.id, i])); cfg.routes = cfg.routes.slice().sort((a, c) => ((rank.get(a.provider) ?? 999) - (rank.get(c.provider) ?? 999))); saveConfig(); } sendJson(res, 200, { ok: true }); return; }
       if (u.pathname === '/api/keys/test' && req.method === 'POST') { const b = await readBody(req); const r = await testKey(b.providerId, b.keyId); sendJson(res, 200, Object.assign({ ok: true }, r)); return; }
+      if (u.pathname === '/api/models/fetch' && req.method === 'POST') { const b = await readBody(req); const models = await fetchProviderModels(b.providerId); sendJson(res, 200, { ok: true, models }); return; }
+      if (u.pathname === '/api/models/apply' && req.method === 'POST') { const b = await readBody(req); const r = applyModels(b.providerId, b.models); sendJson(res, 200, Object.assign({ ok: true }, r)); return; }
+      if (u.pathname === '/api/models/preset' && req.method === 'POST') { const b = await readBody(req); const r = await presetModels(b.providerId, b.preset || 'best'); sendJson(res, 200, Object.assign({ ok: true }, r)); return; }
       if (u.pathname === '/api/routing' && req.method === 'POST') { const b = await readBody(req); if (['sequential', 'balanced'].includes(b.mode)) cfg.routingMode = b.mode; if (Array.isArray(b.routes)) cfg.routes = b.routes; saveConfig(); sendJson(res, 200, { ok: true }); return; }
       if (u.pathname === '/api/sheet/import' && req.method === 'POST') { const b = await readBody(req); const r = await importSheet(b.url || cfg.sheetUrl); sendJson(res, 200, Object.assign({ ok: true }, r)); return; }
       if (u.pathname === '/api/token/reset' && req.method === 'POST') { cfg.gatewayToken = crypto.randomBytes(24).toString('hex'); cfg.externalAccess = true; saveConfig(); fs.writeFileSync(path.join(dataDir, 'token.txt'), cfg.gatewayToken); sendJson(res, 200, { ok: true, token: cfg.gatewayToken }); return; }
