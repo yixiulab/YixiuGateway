@@ -398,20 +398,22 @@ function start(options = {}) {
     if (req.method === 'OPTIONS') { sendJson(res, 200, { ok: true }); return; }
     try {
       if (u.pathname === '/health') { sendJson(res, 200, { ok: true }); return; }
-      const localOnly = ['/api/state', '/api/keys', '/api/keys/test', '/api/routing', '/api/sheet/import', '/api/token/reset', '/api/tunnel/start', '/api/tunnel/stop', '/api/tunnel/reset', '/api/settings', '/api/update/check', '/api/update/apply'].includes(u.pathname);
+      const localOnly = ['/api/state', '/api/keys', '/api/keys/test', '/api/routing', '/api/sheet/import', '/api/token/reset', '/api/tunnel/start', '/api/tunnel/stop', '/api/tunnel/reset', '/api/settings', '/api/update/check', '/api/update/apply', '/api/keys/reorder'].includes(u.pathname);
       if (localOnly && isExternal(req) && !cfg.allowRemoteSettings) { sendJson(res, 403, { error: { message: 'settings are local only' } }); return; }
       if (u.pathname === '/api/state') { sendJson(res, 200, publicState()); return; }
       if (u.pathname === '/v1/models') { if (!authorized(req)) { sendJson(res, 401, { error: { message: 'unauthorized' } }); return; } const data = [{ id: 'group/free-eco', object: 'model', owned_by: 'yixiu-gateway' }]; for (const c of candidates()) data.push({ id: c.provider.id + '/' + c.model, object: 'model', owned_by: c.provider.id }); sendJson(res, 200, { object: 'list', data }); return; }
       if (u.pathname === '/v1/chat/completions' && req.method === 'POST') { if (!authorized(req)) { sendJson(res, 401, { error: { message: 'unauthorized' } }); return; } const body = await readBody(req); await handleChat(req, res, body); return; }
       if (u.pathname === '/api/keys' && req.method === 'POST') {
         const b = await readBody(req);
-        if (b.action === 'delete') { const p = providerById(b.providerId); if (p) p.keys = p.keys.filter(k => k.id !== b.keyId); saveConfig(); sendJson(res, 200, { ok: true }); return; }
+        if (b.action === 'delete') { const p = providerById(b.providerId); if (p) { p.keys = p.keys.filter(k => k.id !== b.keyId); p.keys.forEach((k, i) => k.priority = i + 1); if (!p.keys.length && (p.id === 'custom' || !['nvidia','cohere','cloudflare'].includes(p.id))) { cfg.providers = cfg.providers.filter(x => x.id !== p.id); cfg.routes = cfg.routes.filter(r => r.provider !== p.id); } } saveConfig(); sendJson(res, 200, { ok: true }); return; }
+        if (b.action === 'deleteProvider') { cfg.providers = cfg.providers.filter(x => x.id !== b.providerId); cfg.routes = cfg.routes.filter(r => r.provider !== b.providerId); saveConfig(); sendJson(res, 200, { ok: true }); return; }
         if (b.action === 'toggle') { const k = keyById(b.providerId, b.keyId); if (k) k.enabled = !!b.enabled; saveConfig(); sendJson(res, 200, { ok: true }); return; }
         const p = ensureProvider(b.providerId || b.provider || 'custom', b.baseUrl || '', b.model || '');
         if (b.keyId) { const k = keyById(p.id, b.keyId); if (k) { if (b.value) k.value = b.value; k.label = b.label || k.label; k.enabled = b.enabled !== false; } }
         else p.keys.push({ id: id('key'), label: b.label || (p.name + ' Key ' + (p.keys.length + 1)), value: b.value || '', enabled: b.enabled !== false, priority: p.keys.length + 1, source: 'manual', state: {} });
         saveConfig(); sendJson(res, 200, { ok: true }); return;
       }
+      if (u.pathname === '/api/keys/reorder' && req.method === 'POST') { const b = await readBody(req); const p = providerById(b.providerId); if (p && Array.isArray(b.keyIds)) { const map = new Map(p.keys.map(k => [k.id, k])); const ordered = b.keyIds.map(x => map.get(x)).filter(Boolean); for (const k of p.keys) if (!ordered.includes(k)) ordered.push(k); ordered.forEach((k, i) => k.priority = i + 1); p.keys = ordered; saveConfig(); } sendJson(res, 200, { ok: true }); return; }
       if (u.pathname === '/api/keys/test' && req.method === 'POST') { const b = await readBody(req); const r = await testKey(b.providerId, b.keyId); sendJson(res, 200, Object.assign({ ok: true }, r)); return; }
       if (u.pathname === '/api/routing' && req.method === 'POST') { const b = await readBody(req); if (['sequential', 'balanced'].includes(b.mode)) cfg.routingMode = b.mode; if (Array.isArray(b.routes)) cfg.routes = b.routes; saveConfig(); sendJson(res, 200, { ok: true }); return; }
       if (u.pathname === '/api/sheet/import' && req.method === 'POST') { const b = await readBody(req); const r = await importSheet(b.url || cfg.sheetUrl); sendJson(res, 200, Object.assign({ ok: true }, r)); return; }
