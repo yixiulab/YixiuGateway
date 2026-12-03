@@ -41,7 +41,7 @@ async function createWindow() {
     app.quit();
     return;
   }
-  const win = new BrowserWindow({ width: 1320, height: 860, minWidth: 980, minHeight: 680, title: 'YixiuGateway', backgroundColor: '#eef3f8', webPreferences: { contextIsolation: true, nodeIntegration: false } });
+  const win = new BrowserWindow({ width: 1320, height: 860, minWidth: 980, minHeight: 680, title: 'Gateway', backgroundColor: '#eef3f8', webPreferences: { contextIsolation: true, nodeIntegration: false } });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
 }
