@@ -170,7 +170,7 @@ function tokenMatches(req) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 function authorized(req) {
-  if (cfg.externalAccess === true || isExternalRequest(req) || cfg.requireToken === true) return tokenMatches(req);
+  if (isExternalRequest(req) || cfg.requireToken === true) return tokenMatches(req);
   if (cfg.requireToken === false) return true;
   return !TOKEN || tokenMatches(req);
 }
@@ -360,10 +360,7 @@ async function handleSaveSettings(req, res) {
   if (typeof data.gatewayToken === 'string' && data.gatewayToken.trim()) next.gatewayToken = data.gatewayToken.trim();
   if (typeof data.externalAccess === 'boolean') next.externalAccess = data.externalAccess;
   if (typeof data.allowRemoteSettings === 'boolean') next.allowRemoteSettings = data.allowRemoteSettings;
-  if (next.externalAccess === true) {
-    if (!next.gatewayToken) { sendJson(res, 400, { error: { message: 'external access requires a gateway token' } }); return; }
-    next.requireToken = true;
-  }
+  if (next.externalAccess === true && !next.gatewayToken) { sendJson(res, 400, { error: { message: 'external access requires a gateway token' } }); return; }
   const tmp = CONFIG_PATH + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
   fs.renameSync(tmp, CONFIG_PATH);
