@@ -379,7 +379,14 @@ async function handleChat(req, res, body) {
     const started = Date.now();
     try {
       const upstreamBody = Object.assign({}, body, { model: c.model });
-      const r = await fetchJson(upstreamUrl(c.provider.baseUrl, '/chat/completions'), { method: 'POST', headers: { Authorization: 'Bearer ' + c.key.value }, body: upstreamBody, timeout: 180000 });
+      const isReasoning = /nemotron|reasoning|ultra|gpt-oss/i.test(c.model);
+      if (isReasoning && (!upstreamBody.max_tokens || upstreamBody.max_tokens < 8192)) upstreamBody.max_tokens = 8192;
+      let r = await fetchJson(upstreamUrl(c.provider.baseUrl, '/chat/completions'), { method: 'POST', headers: { Authorization: 'Bearer ' + c.key.value }, body: upstreamBody, timeout: 180000 });
+      const emptyLength = resp => { try { const ch = resp.json && resp.json.choices && resp.json.choices[0]; const content = ch && ch.message && ch.message.content; return ch && ch.finish_reason === 'length' && !String(content || '').trim(); } catch { return false; } };
+      if (r.status >= 200 && r.status < 300 && emptyLength(r)) {
+        upstreamBody.max_tokens = Math.max((upstreamBody.max_tokens || 8192) * 2, 16384);
+        r = await fetchJson(upstreamUrl(c.provider.baseUrl, '/chat/completions'), { method: 'POST', headers: { Authorization: 'Bearer ' + c.key.value }, body: upstreamBody, timeout: 180000 });
+      }
       const latencyMs = Date.now() - started;
       const ok = r.status >= 200 && r.status < 300;
       c.key.state = c.key.state || {}; c.key.state.lastStatus = r.status; c.key.state.lastCheckedAt = nowIso(); c.key.state.lastError = ok ? '' : ('HTTP ' + r.status);
