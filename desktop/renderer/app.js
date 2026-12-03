@@ -29,15 +29,25 @@ async function load(){
     const presets=[{id:'nvidia',name:'NVIDIA'},{id:'cohere',name:'Cohere'},{id:'cloudflare',name:'Cloudflare'},{id:'gemini',name:'Gemini'},{id:'openrouter',name:'OpenRouter'},{id:'groq',name:'Groq'},{id:'custom',name:'自定义'}]; const seen=new Set(); $('providerList').innerHTML=''; for(const x of [...state.providers,...presets]){ if(seen.has(x.id)) continue; seen.add(x.id); const o=document.createElement('option'); o.value=x.id; o.label=x.name; $('providerList').appendChild(o); }
     $('requestSummary').textContent='今日 '+state.totals.todayCalls+' 次 · 成功 '+state.totals.todayOk+' 次';
     document.querySelectorAll('.modeBtn').forEach(b=>b.classList.toggle('active', b.dataset.mode===state.routingMode));
+    $('modeLabel').textContent=state.routingMode==='balanced'?'均衡模式（按今日调用数分摊）':'顺序模式（按顺序逐个尝试）';
     renderQuota(); renderProviders(); renderRecent();
   }catch(e){ $('sideStatus').innerHTML='<span class="dot"></span>未连接'; toast('网关未连接：'+e.message); }
 }
 function renderQuota(){
   const wrap=$('quotaList'); wrap.innerHTML='';
-  for(const p of state.providers){
+  const cf=state.providers.filter(p=>p.id.startsWith('cloudflare'));
+  if(cf.length){
+    const s=(state.quotaSummary&&state.quotaSummary.cloudflare)||{accounts:cf.length,used:0,total:cf.length*10000,remaining:cf.length*10000};
+    const pct=s.total?Math.min(100,Math.round(s.used*100/s.total)):0;
+    const sum=document.createElement('div'); sum.className='quota-card';
+    sum.innerHTML=`<strong>Cloudflare 合计（${s.accounts} 个账号）</strong><div class="muted">今日 Neurons 估算 · 每账号 10,000/天</div><div style="font-size:22px;font-weight:800;margin-top:8px">${fmt(s.used)} / ${fmt(s.total)}</div><div class="muted">剩余约 ${fmt(s.remaining)} Neurons</div><div class="bar"><div class="fill ${pct>80?'warn':''}" style="width:${pct}%"></div></div>`;
+    wrap.appendChild(sum);
+  }
+  const sorted=state.providers.slice().sort((a,b)=>((b.quota&&b.quota.remaining)||0)-((a.quota&&a.quota.remaining)||0));
+  for(const p of sorted){
     const q=p.quota||{}; const pct=q.percent==null?0:q.percent;
     const div=document.createElement('div'); div.className='quota-card';
-    div.innerHTML=`<strong>${esc(p.name)}</strong><div class="muted">${esc(q.label)}</div><div style="font-size:22px;font-weight:800;margin-top:8px">${fmt(q.used)}${q.total? ' / '+fmt(q.total):''}</div><div class="muted">${esc(q.unit||'')}</div><div class="bar"><div class="fill ${pct>80?'warn':''}" style="width:${pct}%"></div></div><div class="muted" style="margin-top:8px">今日成功 ${fmt(p.today.ok)} · 失败 ${fmt(p.today.fail)}</div>`;
+    div.innerHTML=`<strong>${esc(p.name)}</strong><div class="muted">${esc(q.label)}</div><div style="font-size:22px;font-weight:800;margin-top:8px">${fmt(q.used)}${q.total? ' / '+fmt(q.total):''}</div><div class="muted">${esc(q.unit||'')}${q.remaining!=null?' · 剩余约 '+fmt(q.remaining):''}</div><div class="bar"><div class="fill ${pct>80?'warn':''}" style="width:${pct}%"></div></div><div class="muted" style="margin-top:8px">今日成功 ${fmt(p.today.ok)} · 失败 ${fmt(p.today.fail)}</div>`;
     wrap.appendChild(div);
   }
 }
@@ -85,7 +95,9 @@ function renderRecent(){
   if(!rows.length){ wrap.innerHTML='<div><span>暂无请求</span><span>--</span></div>'; return; }
   for(const r of rows.slice(0,20)){
     const d=document.createElement('div');
-    d.innerHTML=`<span>${esc(r.provider)} · ${esc(r.model)}<br><span class="muted">${esc(r.ts||'')}</span></span><span class="pill ${r.ok?'green':'red'}">${r.ok?'成功':'失败 '+esc(r.status)}</span>`;
+    const when=r.ts?new Date(r.ts).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
+    const detail=[when, r.latencyMs?('耗时 '+(r.latencyMs/1000).toFixed(1)+'s'):'', r.tokens?('Tokens '+fmt(r.tokens)):'', (!r.ok&&r.error)?esc(r.error):''].filter(Boolean).join(' · ');
+    d.innerHTML=`<span>${esc(r.provider)} · ${esc(r.model)}<br><span class="muted">${detail}</span></span><span class="pill ${r.ok?'green':'red'}">${r.ok?'成功':'失败 '+(r.status||'网络')}</span>`;
     wrap.appendChild(d);
   }
 }
@@ -107,6 +119,7 @@ $('tunnelReset').onclick=async()=>{ await api('/api/tunnel/reset',{}); toast('�
 $('tunnelStop').onclick=async()=>{ await api('/api/tunnel/stop',{}); toast('外网地址已停止'); load(); };
 $('tokenReset').onclick=async()=>{ const r=await api('/api/token/reset',{}); $('tokenState').textContent=r.token; $('tokenBox').textContent='新令牌已生成，已显示在上面的网关令牌里。'; toast('令牌已重置'); load(); };
 $('tokenCopy').onclick=()=>copyText($('tokenState').textContent);
+$('tokenSave').onclick=async()=>{ const r=await api('/api/token/set',{token:$('tokenCustom').value.trim()}); $('tokenState').textContent=r.token; $('tokenCustom').value=''; $('tokenBox').textContent='令牌已保存并启用。'; toast('令牌已启用'); load(); };
 $('copyAddr').onclick=async()=>{ const url=state&&state.tunnel.url?state.tunnel.url+'/v1':'http://127.0.0.1:3427/v1'; await copyText('接口地址：'+url+'\n模型：group/free-eco\nAPI Key：填网关令牌（外网必填，本地可空）'); };
 $('testAllBtn').onclick=async()=>{ if(!state) return; for(const p of state.providers){ for(const k of p.keys){ try{ await api('/api/keys/test',{providerId:p.id,keyId:k.id}); }catch(e){} } } toast('全部测试完成'); load(); };
 async function checkUpdate(manual){ try{ const u=await api('/api/update/check'); if(u.hasUpdate){ $('updateBanner').style.display='block'; $('updateTitle').textContent='有新版本 v'+u.latest+'（当前 v'+u.current+'）'; $('updateNotes').textContent=u.notes||''; if(manual) toast('发现新版本 v'+u.latest); } else if(manual){ toast(u.error?('检查更新失败：'+u.error):'已是最新版本 v'+u.current); } }catch(e){ if(manual) toast('检查更新失败：'+e.message); } }
