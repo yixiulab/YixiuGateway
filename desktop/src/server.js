@@ -30,6 +30,27 @@ let configPath = '';
 let usagePath = '';
 let server = null;
 let tunnel = { proc: null, url: '', status: 'stopped', startedAt: null, error: '' };
+let appVersion = '0.0.0'; let exePath = '';
+const UPDATE_URL = 'https://www.yixiulab.com/downloads/yixiugateway/version.json';
+function cmpVersion(a, b) { const pa = String(a).replace(/^v/, '').split('.').map(Number); const pb = String(b).replace(/^v/, '').split('.').map(Number); for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0); } return 0; }
+async function checkUpdate() {
+  const rel = await fetchJson(UPDATE_URL, { headers: { 'User-Agent': 'YixiuGatewayDesktop' } });
+  if (!rel.json || !rel.json.version) throw new Error('更新服务器无响应');
+  return { current: appVersion, latest: rel.json.version, hasUpdate: cmpVersion(rel.json.version, appVersion) > 0, url: rel.json.url || '', sha256: rel.json.sha256 || '', notes: rel.json.notes || '' };
+}
+async function applyUpdate() {
+  const info = await checkUpdate();
+  if (!info.hasUpdate) return { ok: true, updated: false, current: appVersion };
+  if (!exePath) throw new Error('找不到当前软件路径');
+  const got = await fetchBinary(info.url);
+  if (got.status !== 200 || got.buffer.length < 1000000) throw new Error('更新下载失败');
+  const hash = crypto.createHash('sha256').update(got.buffer).digest('hex');
+  if (info.sha256 && hash !== info.sha256.toLowerCase()) throw new Error('更新文件校验失败');
+  const dir = path.join(dataDir, 'update'); fs.mkdirSync(dir, { recursive: true });
+  const newExe = path.join(dir, 'YixiuGateway-Portable.exe'); fs.writeFileSync(newExe, got.buffer);
+  fs.writeFileSync(path.join(dataDir, 'update-ready.json'), JSON.stringify({ exePath, newExe, version: info.latest }));
+  return { ok: true, updated: true, version: info.latest };
+}
 let rr = 0;
 
 function id(prefix) { return prefix + '_' + crypto.randomBytes(5).toString('hex'); }
@@ -369,6 +390,7 @@ async function resetTunnel() { stopTunnel(); return startTunnel(); }
 
 function start(options = {}) {
   dataDir = options.dataDir || process.env.YIXIU_DATA_DIR || path.join(__dirname, '..', 'data');
+  appVersion = options.appVersion || process.env.YIXIU_APP_VERSION || '0.0.0'; exePath = options.exePath || '';
   configPath = path.join(dataDir, 'config.json'); usagePath = path.join(dataDir, 'usage.jsonl');
   loadConfig(); if (options.port) cfg.port = options.port;
   server = http.createServer(async (req, res) => {
@@ -376,7 +398,7 @@ function start(options = {}) {
     if (req.method === 'OPTIONS') { sendJson(res, 200, { ok: true }); return; }
     try {
       if (u.pathname === '/health') { sendJson(res, 200, { ok: true }); return; }
-      const localOnly = ['/api/state', '/api/keys', '/api/keys/test', '/api/routing', '/api/sheet/import', '/api/token/reset', '/api/tunnel/start', '/api/tunnel/stop', '/api/tunnel/reset', '/api/settings'].includes(u.pathname);
+      const localOnly = ['/api/state', '/api/keys', '/api/keys/test', '/api/routing', '/api/sheet/import', '/api/token/reset', '/api/tunnel/start', '/api/tunnel/stop', '/api/tunnel/reset', '/api/settings', '/api/update/check', '/api/update/apply'].includes(u.pathname);
       if (localOnly && isExternal(req) && !cfg.allowRemoteSettings) { sendJson(res, 403, { error: { message: 'settings are local only' } }); return; }
       if (u.pathname === '/api/state') { sendJson(res, 200, publicState()); return; }
       if (u.pathname === '/v1/models') { if (!authorized(req)) { sendJson(res, 401, { error: { message: 'unauthorized' } }); return; } const data = [{ id: 'group/free-eco', object: 'model', owned_by: 'yixiu-gateway' }]; for (const c of candidates()) data.push({ id: c.provider.id + '/' + c.model, object: 'model', owned_by: c.provider.id }); sendJson(res, 200, { object: 'list', data }); return; }
@@ -394,6 +416,8 @@ function start(options = {}) {
       if (u.pathname === '/api/routing' && req.method === 'POST') { const b = await readBody(req); if (['sequential', 'balanced'].includes(b.mode)) cfg.routingMode = b.mode; if (Array.isArray(b.routes)) cfg.routes = b.routes; saveConfig(); sendJson(res, 200, { ok: true }); return; }
       if (u.pathname === '/api/sheet/import' && req.method === 'POST') { const b = await readBody(req); const r = await importSheet(b.url || cfg.sheetUrl); sendJson(res, 200, Object.assign({ ok: true }, r)); return; }
       if (u.pathname === '/api/token/reset' && req.method === 'POST') { cfg.gatewayToken = crypto.randomBytes(24).toString('hex'); cfg.externalAccess = true; saveConfig(); fs.writeFileSync(path.join(dataDir, 'token.txt'), cfg.gatewayToken); sendJson(res, 200, { ok: true, token: cfg.gatewayToken }); return; }
+      if (u.pathname === '/api/update/check' && req.method === 'GET') { try { sendJson(res, 200, await checkUpdate()); } catch (e) { sendJson(res, 200, { current: appVersion, hasUpdate: false, error: e.message }); } return; }
+      if (u.pathname === '/api/update/apply' && req.method === 'POST') { try { sendJson(res, 200, await applyUpdate()); } catch (e) { sendJson(res, 500, { error: { message: e.message } }); } return; }
       if (u.pathname === '/api/settings' && req.method === 'POST') { const b = await readBody(req); if (b.gatewayToken) cfg.gatewayToken = b.gatewayToken; if (typeof b.externalAccess === 'boolean') cfg.externalAccess = b.externalAccess; if (typeof b.sheetAutoSync === 'boolean') cfg.sheetAutoSync = b.sheetAutoSync; saveConfig(); sendJson(res, 200, { ok: true }); return; }
       if (u.pathname === '/api/tunnel/start' && req.method === 'POST') { await startTunnel(); sendJson(res, 200, { ok: true, tunnel: { status: tunnel.status, url: tunnel.url, error: tunnel.error } }); return; }
       if (u.pathname === '/api/tunnel/stop' && req.method === 'POST') { stopTunnel(); sendJson(res, 200, { ok: true }); return; }
