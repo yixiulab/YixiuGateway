@@ -48,7 +48,7 @@ async function applyUpdate() {
   const hash = crypto.createHash('sha256').update(got.buffer).digest('hex');
   if (info.sha256 && hash !== info.sha256.toLowerCase()) throw new Error('更新文件校验失败');
   const dir = path.join(dataDir, 'update'); fs.mkdirSync(dir, { recursive: true });
-  const newExe = path.join(dir, 'YixiuGateway-Portable.exe'); fs.writeFileSync(newExe, got.buffer);
+  const newExe = path.join(dir, 'Gateway-Portable.exe'); fs.writeFileSync(newExe, got.buffer);
   fs.writeFileSync(path.join(dataDir, 'update-ready.json'), JSON.stringify({ exePath, newExe, version: info.latest }));
   return { ok: true, updated: true, version: info.latest };
 }
