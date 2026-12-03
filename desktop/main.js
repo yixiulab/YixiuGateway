@@ -29,7 +29,7 @@ async function createWindow() {
       const u = JSON.parse(fs.readFileSync(flag, 'utf8'));
       fs.rmSync(flag, { force: true });
       const cmd = path.join(dir, 'apply-update.cmd');
-      fs.writeFileSync(cmd, `@echo off\r\ntimeout /t 3 /nobreak >nul\r\ntaskkill /IM YixiuGateway-Portable.exe /F /T >nul 2>&1\r\ntaskkill /IM YixiuGateway.exe /F /T >nul 2>&1\r\ntaskkill /IM Gateway.exe /F /T >nul 2>&1\r\nfor /L %%i in (1,1,15) do (copy /y "${u.newExe}" "${u.exePath}" >nul 2>&1 && goto done & timeout /t 1 /nobreak >nul)\r\n:done\r\nstart "" "${u.exePath}"\r\n`);
+      const targetExe = path.join(path.dirname(u.exePath), 'Gateway-Portable.exe'); fs.writeFileSync(cmd, `@echo off\r\ntimeout /t 3 /nobreak >nul\r\ntaskkill /IM YixiuGateway-Portable.exe /F /T >nul 2>&1\r\ntaskkill /IM Gateway-Portable.exe /F /T >nul 2>&1\r\ntaskkill /IM YixiuGateway.exe /F /T >nul 2>&1\r\ntaskkill /IM Gateway.exe /F /T >nul 2>&1\r\nfor /L %%i in (1,1,15) do (copy /y "${u.newExe}" "${targetExe}" >nul 2>&1 && goto done & timeout /t 1 /nobreak >nul)\r\n:done\r\nif /I not "${u.exePath}"=="${targetExe}" del "${u.exePath}" >nul 2>&1\r\nstart "" "${targetExe}"\r\n`);
       require('child_process').spawn('cmd.exe', ['/c', cmd], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
       app.quit();
     } catch {}
