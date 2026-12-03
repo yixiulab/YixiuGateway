@@ -31,7 +31,7 @@ async function load(){
     $('requestSummary').textContent='今日 '+state.totals.todayCalls+' 次 · 成功 '+state.totals.todayOk+' 次';
     document.querySelectorAll('.modeBtn').forEach(b=>b.classList.toggle('active', b.dataset.mode===state.routingMode));
     $('modeLabel').textContent=state.routingMode==='balanced'?'均衡模式（轮转分摊）':'顺序模式（按顺序逐个尝试）';
-    renderQuota(); renderProviders(); renderRecent(); renderGlobalModels();
+    renderQuota(); renderProviders(); renderRecent(); renderHistory(); renderGlobalModels();
   }catch(e){ $('sideStatus').innerHTML='<span class="dot"></span>未连接'; toast('网关未连接：'+e.message); }
 }
 function renderQuota(){
@@ -106,6 +106,16 @@ function renderGlobalModels(){
 }
 async function saveProviderOrder(wrap){ const providerIds=[...wrap.querySelectorAll('.provider[data-provider-id]')].map(x=>x.dataset.providerId); await api('/api/providers/reorder',{providerIds}); toast('供应商顺序已保存'); }
 async function saveOrder(providerId,tbody){ const keyIds=[...tbody.querySelectorAll('tr[data-key-id]')].map(x=>x.dataset.keyId); await api('/api/keys/reorder',{providerId,keyIds}); toast('顺序已保存'); }
+function renderHistory(){
+  const wrap=$('history'); if(!wrap) return; wrap.innerHTML='';
+  const rows=state.history||[];
+  if(!rows.length){ wrap.innerHTML='<div><span>暂无历史</span><span>--</span></div>'; return; }
+  for(const h of rows){
+    const d=document.createElement('div');
+    d.innerHTML=`<span>${esc(h.date)}<br><span class="muted">成功 ${fmt(h.ok)} · 失败 ${fmt(h.fail)} · Tokens ${fmt(h.tokens)}</span></span><span class="pill blue">${fmt(h.calls)} 次</span>`;
+    wrap.appendChild(d);
+  }
+}
 function renderRecent(){
   const wrap=$('recent'); wrap.innerHTML='';
   const rows=state.recent.filter(r=>filter==='all'||(filter==='ok'?r.ok:!r.ok));
