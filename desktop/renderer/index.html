@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YixiuGateway</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="hero">
+  <div>
+    <div class="eyebrow">YixiuGateway · Windows 便携版</div>
+    <h1>免费模型网关控制台</h1>
+    <p>多 Key 管理、额度监控、顺序/均衡调度、外网临时隧道，一屏看清。</p>
+  </div>
+  <div class="hero-actions">
+    <div id="runBadge" class="badge green">运行中</div>
+    <button id="refreshBtn" class="btn ghost">刷新</button>
+    <button id="testAllBtn" class="btn primary">测试全部 Key</button>
+  </div>
+</header>
+
+<section class="cards">
+  <article class="card"><span>今日调用</span><strong id="todayCalls">0</strong><small id="successRate">成功率 100%</small></article>
+  <article class="card"><span>今日 Tokens</span><strong id="todayTokens">0</strong><small>输入 + 输出估算</small></article>
+  <article class="card"><span>平均耗时</span><strong id="avgLatency">--</strong><small>成功请求平均</small></article>
+  <article class="card"><span>可用 Key</span><strong id="okKeys">0</strong><small id="keySummary">共 0 个</small></article>
+  <article class="card"><span>外网隧道</span><strong id="tunnelState">未启动</strong><small id="tunnelUrl">本地模式</small></article>
+</section>
+
+<main class="grid">
+  <section class="panel wide">
+    <div class="panel-head">
+      <div><h2>Key 池</h2><p>同一个模型可以放多个 Key；状态、额度、今日次数都在这里。</p></div>
+      <div class="segmented">
+        <button data-mode="sequential" class="modeBtn">顺序模式</button>
+        <button data-mode="balanced" class="modeBtn">均衡模式</button>
+      </div>
+    </div>
+    <div id="providers"></div>
+  </section>
+
+  <aside class="side">
+    <section class="panel">
+      <h2>添加 Key</h2>
+      <label>供应商<select id="newProvider"><option value="nvidia">NVIDIA</option><option value="cohere">Cohere</option><option value="cloudflare">Cloudflare</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option></select></label>
+      <label>模型<input id="newModel" placeholder="例如 nvidia/nemotron-3.5-super-vl-120b-a12b"></label>
+      <label>接口地址<input id="newBase" placeholder="可留空，使用默认地址"></label>
+      <label>备注<input id="newLabel" placeholder="例如 主力 Key"></label>
+      <label>Key<input id="newKey" type="password" placeholder="粘贴 Key，只保存在本机"></label>
+      <button id="addKeyBtn" class="btn primary full">保存 Key</button>
+    </section>
+
+    <section class="panel">
+      <h2>Google 表格导入</h2>
+      <p class="hint">表格列名可用 provider、model、key、baseUrl、label。表格需设为“知道链接的人可查看”。</p>
+      <label>表格链接<input id="sheetUrl" placeholder="粘贴 Google Sheets 链接"></label>
+      <button id="sheetBtn" class="btn blue full">从表格读取 Key</button>
+      <div id="sheetResult" class="result"></div>
+    </section>
+
+    <section class="panel tunnel">
+      <h2>外网访问</h2>
+      <p class="hint">使用 Cloudflare 临时隧道，不用域名。地址重启后可能变化。</p>
+      <div class="addr" id="externalAddr">尚未生成</div>
+      <div class="row">
+        <button id="tunnelStart" class="btn primary">生成地址</button>
+        <button id="tunnelReset" class="btn ghost">重置</button>
+        <button id="tunnelStop" class="btn danger">停止</button>
+      </div>
+      <button id="copyAddr" class="btn blue full">复制软件填写信息</button>
+      <button id="tokenReset" class="btn ghost full">重置网关令牌</button>
+      <div id="tokenBox" class="result"></div>
+    </section>
+
+    <section class="panel">
+      <h2>最近请求</h2>
+      <div id="recent" class="recent"></div>
+    </section>
+  </aside>
+</main>
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
