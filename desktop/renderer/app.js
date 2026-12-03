@@ -112,7 +112,8 @@ function renderHistory(){
   if(!rows.length){ wrap.innerHTML='<div><span>暂无历史</span><span>--</span></div>'; return; }
   for(const h of rows){
     const d=document.createElement('div');
-    d.innerHTML=`<span>${esc(h.date)}<br><span class="muted">成功 ${fmt(h.ok)} · 失败 ${fmt(h.fail)} · Tokens ${fmt(h.tokens)}</span></span><span class="pill blue">${fmt(h.calls)} 次</span>`;
+    const rate=h.calls?Math.round(h.ok*100/h.calls):100;
+    d.innerHTML=`<span>${esc(h.date)}<br><span class="muted">调用 ${fmt(h.calls)} · 成功 ${fmt(h.ok)} · 失败 ${fmt(h.fail)} · 成功率 ${rate}% · Tokens ${fmt(h.tokens)}</span></span><span class="pill ${rate>=90?'green':rate>=70?'yellow':'red'}">${rate}%</span>`;
     wrap.appendChild(d);
   }
 }
