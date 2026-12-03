@@ -356,6 +356,7 @@ async function startTunnel() {
   const out = fs.openSync(logPath, 'a');
   const proc = spawn(exe, ['tunnel', '--url', 'http://127.0.0.1:' + cfg.port, '--logfile', logPath, '--loglevel', 'info'], { cwd: dataDir, windowsHide: true, stdio: ['ignore', out, out] });
   tunnel = { proc, url: '', status: 'starting', startedAt: nowIso(), error: '' };
+  proc.on('error', e => { if (tunnel.proc === proc) tunnel = { proc: null, url: '', status: 'error', startedAt: null, error: '隧道组件启动失败：' + e.message }; });
   proc.on('exit', () => { if (tunnel.proc === proc) { let err = ''; try { const tail = fs.readFileSync(logPath, 'utf8').slice(-3000); if (/429|provisioning failed/i.test(tail)) err = 'Cloudflare 临时隧道新建被限流（429），稍后再试'; else if (/failed|error/i.test(tail)) err = '隧道进程已退出，请稍后重试'; } catch {} tunnel = { proc: null, url: '', status: err ? 'error' : 'stopped', startedAt: null, error: err }; } });
   const timer = setInterval(() => {
     try { const text = fs.readFileSync(logPath, 'utf8'); const m = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/); if (m) { tunnel.url = m[0]; tunnel.status = 'running'; clearInterval(timer); } } catch {}
