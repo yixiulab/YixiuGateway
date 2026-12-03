@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360">
+<rect width="1200" height="360" fill="#0B1A2E"/>
+<text x="40" y="52" font-size="30" font-weight="bold" fill="#EAF2F8" font-family="sans-serif">本地版：三步装好（Windows）</text>
+<g font-family="sans-serif" font-size="18">
+<g><rect x="40" y="90" width="330" height="170" rx="14" fill="#12293F" stroke="#06B6D4" stroke-width="2"/><text x="65" y="130" fill="#06B6D4" font-weight="bold">第 1 步：运行安装脚本</text><text x="65" y="165" fill="#EAF2F8">下载后双击</text><text x="65" y="192" fill="#EAF2F8">install-windows.ps1</text><text x="65" y="219" fill="#EAF2F8">它会自动装好并开机自启</text></g>
+<text x="385" y="180" fill="#06B6D4" font-size="28">→</text>
+<g><rect x="425" y="90" width="330" height="170" rx="14" fill="#12293F" stroke="#06B6D4" stroke-width="2"/><text x="450" y="130" fill="#06B6D4" font-weight="bold">第 2 步：粘贴 Key</text><text x="450" y="165" fill="#EAF2F8">浏览器自动打开设置页</text><text x="450" y="192" fill="#EAF2F8">把三家 Key 粘进输入框</text><text x="450" y="219" fill="#EAF2F8">点保存，再点测试连接</text></g>
+<text x="770" y="180" fill="#06B6D4" font-size="28">→</text>
+<g><rect x="810" y="90" width="330" height="170" rx="14" fill="#12293F" stroke="#34D399" stroke-width="2"/><text x="835" y="130" fill="#34D399" font-weight="bold">第 3 步：软件里填三行</text><text x="835" y="165" fill="#EAF2F8">地址 http://127.0.0.1:3427/v1</text><text x="835" y="192" fill="#EAF2F8">API Key 留空</text><text x="835" y="219" fill="#EAF2F8">模型 group/free-eco</text></g>
+<text x="40" y="315" fill="#9FB3C8" font-size="16">全程不用改任何文件。Key 只存在你自己电脑里。</text>
+</g>
+</svg>
