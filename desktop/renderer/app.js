@@ -42,8 +42,9 @@ function renderQuota(){
 function renderProviders(){
   const wrap=$('providers'); wrap.innerHTML='';
   for(const p of state.providers){
-    const div=document.createElement('div'); div.className='provider';
-    div.innerHTML=`<div class="provider-top"><div><h3>${esc(p.name)}</h3><div class="models">${esc(p.models.join(' · '))}</div><div class="muted">今日 ${fmt(p.today.calls)} 次 · Tokens ${fmt(p.today.tokens)} · 顺序模式可拖动 Key 行调整先后</div></div><span class="pill ${p.keys.some(k=>k.status.code==='ok')?'green':'gray'}">${p.keys.length} 个 Key</span>${p.keys.length?'':'<button class="btn danger small delProvider">删除供应商</button>'}</div>`;
+    const div=document.createElement('div'); div.className='provider'; div.dataset.providerId=p.id;
+    div.innerHTML=`<div class="provider-top"><div style="display:flex;gap:10px;align-items:flex-start"><span class="dragHandle" draggable="true" title="按住拖动调整供应商顺序">☰</span><div><h3>${esc(p.name)}</h3><div class="models">${esc(p.models.join(' · '))}</div><div class="muted">今日 ${fmt(p.today.calls)} 次 · Tokens ${fmt(p.today.tokens)} · 顺序模式可拖动 Key 行调整先后</div></div></div><span class="pill ${p.keys.some(k=>k.status.code==='ok')?'green':'gray'}">${p.keys.length} 个 Key</span>${p.keys.length?'':'<button class="btn danger small delProvider">删除供应商</button>'}</div>`;
+    const handle=div.querySelector('.dragHandle'); handle.addEventListener('dragstart', e=>{ div.classList.add('dragging'); e.dataTransfer.effectAllowed='move'; }); handle.addEventListener('dragend', async ()=>{ div.classList.remove('dragging'); await saveProviderOrder(wrap); }); div.addEventListener('dragover', e=>{ e.preventDefault(); const dragging=wrap.querySelector('.provider.dragging'); if(dragging&&dragging!==div){ const rect=div.getBoundingClientRect(); const after=(e.clientY-rect.top)>rect.height/2; wrap.insertBefore(dragging, after?div.nextSibling:div); } });
     const dp=div.querySelector('.delProvider'); if(dp) dp.addEventListener('click', async ()=>{ if(!confirm('删除这个供应商？')) return; await api('/api/keys',{action:'deleteProvider',providerId:p.id}); toast('供应商已删除'); load(); });
     const table=document.createElement('table');
     table.innerHTML='<thead><tr><th>Key</th><th>状态</th><th>今日</th><th>启用</th><th>操作</th></tr></thead>';
@@ -65,6 +66,7 @@ function renderProviders(){
     table.appendChild(tbody); div.appendChild(table); wrap.appendChild(div);
   }
 }
+async function saveProviderOrder(wrap){ const providerIds=[...wrap.querySelectorAll('.provider[data-provider-id]')].map(x=>x.dataset.providerId); await api('/api/providers/reorder',{providerIds}); toast('供应商顺序已保存'); }
 async function saveOrder(providerId,tbody){ const keyIds=[...tbody.querySelectorAll('tr[data-key-id]')].map(x=>x.dataset.keyId); await api('/api/keys/reorder',{providerId,keyIds}); toast('顺序已保存'); }
 function renderRecent(){
   const wrap=$('recent'); wrap.innerHTML='';
