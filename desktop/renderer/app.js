@@ -87,4 +87,7 @@ $('copyAddr').onclick=async()=>{ const url=state&&state.tunnel.url?state.tunnel.
 $('testAllBtn').onclick=async()=>{ if(!state) return; for(const p of state.providers){ for(const k of p.keys){ try{ await api('/api/keys/test',{providerId:p.id,keyId:k.id}); }catch(e){} } } toast('全部测试完成'); load(); };
 async function checkUpdate(){ try{ const r=await fetch('/api/update/check'); const u=await r.json(); if(u.hasUpdate){ $('updateBanner').style.display='block'; $('updateTitle').textContent='有新版本 v'+u.latest+'（当前 v'+u.current+'）'; $('updateNotes').textContent=u.notes||''; } }catch(e){} }
 $('updateBtn').onclick=async()=>{ $('updateBtn').disabled=true; $('updateBtn').textContent='正在下载更新...'; try{ const r=await api('/api/update/apply',{}); if(r.updated){ toast('更新已下载，软件即将重启'); } else { toast('已是最新版本'); $('updateBanner').style.display='none'; } }catch(e){ toast(e.message); $('updateBtn').disabled=false; $('updateBtn').textContent='立即更新'; } };
+function applyTheme(t){ document.body.classList.toggle('dark',t==='dark'); $('themeBtn').textContent=t==='dark'?'浅色':'深色'; try{localStorage.setItem('gateway-theme',t);}catch(e){} }
+$('themeBtn').onclick=()=>applyTheme(document.body.classList.contains('dark')?'light':'dark');
+try{ applyTheme(localStorage.getItem('gateway-theme')||'light'); }catch(e){}
 load(); setInterval(load,10000); checkUpdate(); setInterval(checkUpdate,3600000);
