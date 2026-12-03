@@ -12,6 +12,7 @@ const crypto = require('crypto');
 const CONFIG_PATH = process.env.YIXIU_CONFIG || path.join(__dirname, 'config.json');
 const DEFAULT_CONFIG = {
   host: '127.0.0.1', port: 3427, gatewayToken: '', requireToken: false,
+  externalAccess: false, allowRemoteSettings: false,
   timeoutSec: 120, redact: true, logFile: 'usage.jsonl',
   providers: [
     { id: 'nvidia', baseUrl: 'https://integrate.api.nvidia.com/v1', apiKey: '', models: ['nvidia/nemotron-3.5-super-vl-120b-a12b'] },
@@ -35,7 +36,7 @@ catch (_) {
 
 const HOST = cfg.host || '127.0.0.1';
 const PORT = cfg.port || 3427;
-const TOKEN = cfg.gatewayToken || '';
+let TOKEN = cfg.gatewayToken || '';
 const TIMEOUT_MS = (cfg.timeoutSec || 120) * 1000;
 const REDACT = cfg.redact !== false;
 const LOG_FILE = cfg.logFile ? path.resolve(path.dirname(CONFIG_PATH), cfg.logFile) : null;
@@ -43,6 +44,10 @@ const LOG_FILE = cfg.logFile ? path.resolve(path.dirname(CONFIG_PATH), cfg.logFi
 const isLocal = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
 if (!isLocal && !TOKEN) {
   console.error('Refusing to listen on a non-local address without gatewayToken set.');
+  process.exit(1);
+}
+if (cfg.externalAccess === true && !TOKEN) {
+  console.error('Refusing to enable externalAccess without gatewayToken set.');
   process.exit(1);
 }
 
@@ -143,13 +148,31 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
-function authorized(req) {
-  if (cfg.requireToken === false) return true;
-  if (!TOKEN) return true;
+function requestHostName(req) {
+  const raw = String(req.headers.host || '').trim().toLowerCase();
+  if (raw.startsWith('[')) return raw.slice(1).split(']')[0];
+  return raw.split(':')[0];
+}
+function isPrivateHostName(host) {
+  return host === 'localhost' || host === '::1' || host.endsWith('.local')
+    || /^127\./.test(host) || /^192\.168\./.test(host) || /^10\./.test(host)
+    || /^172\.(1[6-9]|2\d|3[0-1])\./.test(host);
+}
+function isExternalRequest(req) {
+  const host = requestHostName(req);
+  return !!(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.headers['x-forwarded-host'] || (host && !isPrivateHostName(host)));
+}
+function tokenMatches(req) {
+  if (!TOKEN) return false;
   const h = req.headers.authorization || '';
   const given = h.startsWith('Bearer ') ? h.slice(7) : '';
   const a = Buffer.from(given), b = Buffer.from(TOKEN);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function authorized(req) {
+  if (cfg.externalAccess === true || isExternalRequest(req) || cfg.requireToken === true) return tokenMatches(req);
+  if (cfg.requireToken === false) return true;
+  return !TOKEN || tokenMatches(req);
 }
 
 async function handleChat(req, res) {
@@ -292,11 +315,12 @@ load(); setInterval(load, 10000);
 
 function isLocalRequest(req) {
   const a = req.socket.remoteAddress || '';
-  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+  const socketLocal = a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+  return socketLocal && !isExternalRequest(req);
 }
 function settingsAllowed(req) {
   if (isLocalRequest(req)) return true;
-  return authorized(req) && !!TOKEN;
+  return cfg.allowRemoteSettings === true && tokenMatches(req);
 }
 function maskedConfig() {
   return {
@@ -306,6 +330,8 @@ function maskedConfig() {
     })),
     groups,
     host: HOST, port: PORT, requireToken: cfg.requireToken !== false,
+    hasGatewayToken: !!TOKEN, externalAccess: cfg.externalAccess === true,
+    allowRemoteSettings: cfg.allowRemoteSettings === true,
   };
 }
 async function readBody(req) {
@@ -331,10 +357,18 @@ async function handleSaveSettings(req, res) {
       if (Array.isArray(list)) next.groups = next.groups || {}, next.groups[name] = list.map(x => String(x).trim()).filter(Boolean);
     }
   }
+  if (typeof data.gatewayToken === 'string' && data.gatewayToken.trim()) next.gatewayToken = data.gatewayToken.trim();
+  if (typeof data.externalAccess === 'boolean') next.externalAccess = data.externalAccess;
+  if (typeof data.allowRemoteSettings === 'boolean') next.allowRemoteSettings = data.allowRemoteSettings;
+  if (next.externalAccess === true) {
+    if (!next.gatewayToken) { sendJson(res, 400, { error: { message: 'external access requires a gateway token' } }); return; }
+    next.requireToken = true;
+  }
   const tmp = CONFIG_PATH + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
   fs.renameSync(tmp, CONFIG_PATH);
   cfg = next;
+  TOKEN = cfg.gatewayToken || '';
   reloadProviders();
   sendJson(res, 200, { ok: true, config: maskedConfig() });
 }
@@ -369,6 +403,12 @@ a{color:#3fb68b}
 <h1>Yixiu<span>Gateway</span> 设置</h1>
 <p class="hint">把三家网站拿到的 API Key 粘贴到对应输入框，点保存即可，不用改任何文件。Key 只保存在这台电脑的 config.json 里，不会上传到任何地方。已经保存过的 Key 不用重填，留空表示保持不变。</p>
 <div id="providers"></div>
+<div class="card"><h2 style="font-size:15px;margin:0">外网访问与安全</h2>
+<p class="hint">只在家里局域网用时不用开。要用 Cloudflare Tunnel 从外网访问时，先设一个网关令牌，再打开外网访问；软件里的 API Key 就填这个令牌。外网改设置默认关闭，建议保持关闭。</p>
+<label>网关令牌（留空 = 不改）</label><input id="gateway-token" type="password" placeholder="外网访问必填">
+<label style="display:flex;gap:8px;align-items:center;color:#e6edf3"><input id="external-access" type="checkbox" style="width:auto"> 打开外网访问（强制令牌）</label>
+<label style="display:flex;gap:8px;align-items:center;color:#e6edf3"><input id="allow-remote-settings" type="checkbox" style="width:auto"> 允许外网改设置（不建议）</label>
+<p class="hint" id="security-state"></p></div>
 <div class="card"><h2 style="font-size:15px;margin:0">调度顺序（group/free-eco）</h2>
 <p class="hint">每行一个，排前面的先用，限流或报错自动换下一行。格式：供应商/模型ID。</p>
 <textarea id="order" rows="5"></textarea></div>
@@ -390,6 +430,9 @@ async function load(){
     + '<button class="ghost" onclick="test(\\'' + p.id + '\\')">测试连接</button> <span id="test-' + p.id + '"></span></div>'
   ).join('');
   document.getElementById('order').value = (d.groups['free-eco'] || []).join('\\n');
+  document.getElementById('external-access').checked = !!d.externalAccess;
+  document.getElementById('allow-remote-settings').checked = !!d.allowRemoteSettings;
+  document.getElementById('security-state').textContent = d.hasGatewayToken ? '网关令牌已设置。' : '网关令牌还没设置：打开外网访问前必须先填一个。';
 }
 async function test(id){
   const el = document.getElementById('test-' + id); el.textContent = '测试中…';
@@ -406,9 +449,14 @@ async function save(){
     models: document.getElementById('models-' + id).value.split(','),
   }));
   const groups = { 'free-eco': document.getElementById('order').value.split('\\n') };
-  const r = await fetch('/api/settings', { method: 'POST', headers: headers(), body: JSON.stringify({ providers, groups }) });
+  const security = {
+    gatewayToken: document.getElementById('gateway-token').value,
+    externalAccess: document.getElementById('external-access').checked,
+    allowRemoteSettings: document.getElementById('allow-remote-settings').checked,
+  };
+  const r = await fetch('/api/settings', { method: 'POST', headers: headers(), body: JSON.stringify({ providers, groups, ...security }) });
   const d = await r.json();
-  document.getElementById('msg').innerHTML = d.ok ? '<span class="ok">保存成功，立即生效。</span>' : '<span class="err">保存失败</span>';
+  document.getElementById('msg').innerHTML = d.ok ? '<span class="ok">保存成功，立即生效。</span>' : '<span class="err">保存失败：' + ((d.error && d.error.message) || r.status) + '</span>';
   if (d.ok) load();
 }
 load();
