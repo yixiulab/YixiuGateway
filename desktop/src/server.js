@@ -160,7 +160,7 @@ function parseCsv(text) {
 function sheetCsvUrl(input) {
   const url = String(input || '').trim();
   const m = url.match(/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
-  if (m) { const gid = (url.match(/[?#&]gid=([0-9]+)/) || [])[1] || '0'; return `https://docs.google.com/spreadsheets/d/${m[1]}/export?format=csv&gid=${gid}`; }
+  if (m) { const gid = (url.match(/[?#&]gid=([0-9]+)/) || [])[1]; return `https://docs.google.com/spreadsheets/d/${m[1]}/export?format=csv${gid ? `&gid=${gid}` : ''}`; }
   return url;
 }
 function pick(row, names) { for (const n of names) { const k = Object.keys(row).find(x => x.toLowerCase().replace(/[^a-z0-9]/g, '') === n); if (k && String(row[k]).trim()) return String(row[k]).trim(); } return ''; }
