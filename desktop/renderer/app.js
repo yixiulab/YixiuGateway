@@ -1,0 +1,67 @@
+const API = 'http://127.0.0.1:3427';
+let state = null;
+const $ = id => document.getElementById(id);
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),3200); }
+async function api(path, body){ const r=await fetch(API+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}); const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error((j.error&&j.error.message)||('HTTP '+r.status)); return j; }
+function fmt(n){ return Number(n||0).toLocaleString('zh-CN'); }
+function esc(s){ return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+async function load(){
+  try{
+    state = await api('/api/state');
+    $('runBadge').textContent='运行中'; $('runBadge').className='badge green';
+    $('todayCalls').textContent=fmt(state.totals.todayCalls);
+    $('successRate').textContent='成功率 '+state.totals.successRate+'%';
+    $('todayTokens').textContent=fmt(state.totals.todayTokens);
+    $('avgLatency').textContent=state.totals.avgLatency? (state.totals.avgLatency/1000).toFixed(1)+' 秒':'--';
+    let totalKeys=0, okKeys=0;
+    for(const p of state.providers){ totalKeys+=p.keys.length; okKeys+=p.keys.filter(k=>k.status.code==='ok').length; }
+    $('okKeys').textContent=okKeys; $('keySummary').textContent='共 '+totalKeys+' 个 Key';
+    $('tunnelState').textContent=state.tunnel.status==='running'?'已生成':(state.tunnel.status==='starting'?'生成中':'未启动');
+    $('tunnelUrl').textContent=state.tunnel.url||'本地模式';
+    $('externalAddr').textContent=state.tunnel.url? state.tunnel.url+'/v1':'尚未生成';
+    $('sheetUrl').value=state.sheetUrl||'';
+    document.querySelectorAll('.modeBtn').forEach(b=>b.classList.toggle('active', b.dataset.mode===state.routingMode));
+    renderProviders(); renderRecent();
+  }catch(e){ $('runBadge').textContent='未连接'; $('runBadge').className='badge red'; toast('网关未连接：'+e.message); }
+}
+function renderProviders(){
+  const wrap=$('providers'); wrap.innerHTML='';
+  for(const p of state.providers){
+    const q=p.quota||{}; const pct=q.percent==null?0:q.percent;
+    const div=document.createElement('div'); div.className='provider';
+    div.innerHTML=`<div class="provider-top"><div><h3>${esc(p.name)}</h3><div class="models">${esc(p.models.join(' · '))}</div><div class="muted">今日 ${fmt(p.today.calls)} 次 · 成功 ${fmt(p.today.ok)} · 失败 ${fmt(p.today.fail)} · Tokens ${fmt(p.today.tokens)}</div></div><div class="quota"><strong>${esc(q.label)}</strong><div class="muted">${fmt(q.used)}${q.total? ' / '+fmt(q.total):''} ${esc(q.unit||'')}</div><div class="bar"><div class="fill ${pct>80?'warn':''}" style="width:${pct}%"></div></div></div></div>`;
+    const table=document.createElement('table');
+    table.innerHTML='<thead><tr><th>Key</th><th>状态</th><th>今日</th><th>启用</th><th>操作</th></tr></thead>';
+    const tbody=document.createElement('tbody');
+    if(!p.keys.length){ tbody.innerHTML='<tr><td colspan="5" class="muted">还没有 Key，在右侧添加，或从 Google 表格导入。</td></tr>'; }
+    for(const k of p.keys){
+      const tr=document.createElement('tr');
+      tr.innerHTML=`<td><strong>${esc(k.label)}</strong><div class="muted mono">${esc(k.masked)} · ${esc(k.source)}</div></td><td><span class="pill ${k.status.color}"><span class="dot"></span>${esc(k.status.label)}</span><div class="muted">${esc(k.lastError||'')}</div></td><td>${fmt(k.today.calls)} 次<div class="muted">成功 ${fmt(k.today.ok)} · Tokens ${fmt(k.today.tokens)}</div></td><td><label class="switch"><input type="checkbox" ${k.enabled?'checked':''}><span class="slider"></span></label></td><td><button class="btn blue small test">测试</button> <button class="btn danger small del">删除</button></td>`;
+      tr.querySelector('input').addEventListener('change', async e=>{ await api('/api/keys',{action:'toggle',providerId:p.id,keyId:k.id,enabled:e.target.checked}); toast('已更新'); load(); });
+      tr.querySelector('.test').addEventListener('click', async ()=>{ toast('正在测试 '+k.label); try{ const r=await api('/api/keys/test',{providerId:p.id,keyId:k.id}); toast(r.ok?'测试通过':'测试返回 '+r.status); }catch(e){ toast(e.message); } load(); });
+      tr.querySelector('.del').addEventListener('click', async ()=>{ if(!confirm('删除这个 Key？')) return; await api('/api/keys',{action:'delete',providerId:p.id,keyId:k.id}); toast('已删除'); load(); });
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody); div.appendChild(table); wrap.appendChild(div);
+  }
+}
+function renderRecent(){
+  const wrap=$('recent'); wrap.innerHTML='';
+  if(!state.recent.length){ wrap.innerHTML='<div><span>暂无请求</span><span>--</span></div>'; return; }
+  for(const r of state.recent.slice(0,12)){
+    const d=document.createElement('div');
+    d.innerHTML=`<span>${esc(r.provider)} · ${esc(r.model)}</span><span class="pill ${r.ok?'green':'red'}">${r.ok?'成功':'失败 '+esc(r.status)}</span>`;
+    wrap.appendChild(d);
+  }
+}
+$('refreshBtn').onclick=load;
+document.querySelectorAll('.modeBtn').forEach(b=>b.onclick=async()=>{ await api('/api/routing',{mode:b.dataset.mode}); toast(b.dataset.mode==='balanced'?'已切换均衡模式':'已切换顺序模式'); load(); });
+$('addKeyBtn').onclick=async()=>{ const value=$('newKey').value.trim(); if(!value){ toast('请先粘贴 Key'); return; } await api('/api/keys',{providerId:$('newProvider').value,model:$('newModel').value.trim(),baseUrl:$('newBase').value.trim(),label:$('newLabel').value.trim(),value}); $('newKey').value=''; toast('Key 已保存'); load(); };
+$('sheetBtn').onclick=async()=>{ const url=$('sheetUrl').value.trim(); if(!url){ toast('请粘贴表格链接'); return; } $('sheetResult').textContent='正在读取表格...'; try{ const r=await api('/api/sheet/import',{url}); $('sheetResult').textContent=`完成：新增 ${r.imported} 个，更新 ${r.updated} 个，跳过 ${r.skipped} 行。`; toast('表格导入完成'); load(); }catch(e){ $('sheetResult').textContent=e.message; } };
+$('tunnelStart').onclick=async()=>{ await api('/api/tunnel/start',{}); toast('正在生成外网地址'); setTimeout(load,2500); };
+$('tunnelReset').onclick=async()=>{ await api('/api/tunnel/reset',{}); toast('正在重置外网地址'); setTimeout(load,2500); };
+$('tunnelStop').onclick=async()=>{ await api('/api/tunnel/stop',{}); toast('外网地址已停止'); load(); };
+$('tokenReset').onclick=async()=>{ const r=await api('/api/token/reset',{}); $('tokenBox').textContent='新令牌已生成，请复制到软件 API Key：'+r.token; toast('令牌已重置'); load(); };
+$('copyAddr').onclick=async()=>{ const url=state&&state.tunnel.url?state.tunnel.url+'/v1':'http://127.0.0.1:3427/v1'; const text='接口地址：'+url+'\n模型：group/free-eco\nAPI Key：填网关令牌（外网必填，本地可空）'; await navigator.clipboard.writeText(text); toast('已复制填写信息'); };
+$('testAllBtn').onclick=async()=>{ if(!state) return; for(const p of state.providers){ for(const k of p.keys){ try{ await api('/api/keys/test',{providerId:p.id,keyId:k.id}); }catch(e){} } } toast('全部测试完成'); load(); };
+load(); setInterval(load,10000);
