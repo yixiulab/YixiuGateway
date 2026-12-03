@@ -19,6 +19,14 @@ Big gateways (thousands of files) cannot be fully reviewed by their users. This 
 2. Run: `node gateway.js`
 3. Point any OpenAI-compatible client at `http://127.0.0.1:3427/v1`, model `group/free-eco`.
 
+## Docs and helpers
+
+- `REGISTRATION.md` — free-tier registration steps, model notes, and quota rules for NVIDIA / Cohere / Cloudflare.
+- `docs/GATEWAY-MANUAL.md` — how the gateway works, what each file does, manual and automatic deployment.
+- `docs/architecture.svg` — architecture diagram.
+- `install-windows.ps1` — Windows installer (local only, contains no keys).
+- `chrome-helper/` — Chrome extension that opens the official registration pages with a checklist.
+
 ## Security notes
 
 - Keep `config.json` private; prefer `apiKeyEnv` so keys stay out of files.
