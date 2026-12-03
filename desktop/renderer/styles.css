@@ -2,3 +2,13 @@
 body.dark{background:#0f172a;color:#e5edf7}body.dark .sidebar{background:linear-gradient(180deg,#111c30,#0d1a24);border-color:#24344d}body.dark .brand small,body.dark .topbar p,body.dark .card span,body.dark .card small,body.dark .hint,body.dark .panel p,body.dark .kv span,body.dark .models,body.dark th,body.dark .muted{color:#9fb0c3}body.dark .nav{color:#d7e3f2}body.dark .nav:hover{background:#1e2c44}body.dark .nav.active{background:#123528;color:#4ade80}body.dark .side-card,body.dark .card,body.dark .panel{background:#16233a;border-color:#24344d;box-shadow:none}body.dark .quota-card,body.dark .provider,body.dark .recent div{background:#101c2f;border-color:#24344d}body.dark .segmented{background:#0b1526}body.dark .modeBtn,body.dark .filterBtn{color:#b7c6da}body.dark .bar{background:#24344d}body.dark .kv{border-color:#24344d}body.dark .kv code{background:#0b1526;border-color:#24344d;color:#dbeafe}body.dark th,body.dark td{border-color:#24344d}body.dark input,body.dark select{background:#0b1526;border-color:#2c3e5c;color:#e5edf7}body.dark label{color:#d7e3f2}body.dark .ghost{background:#16233a;color:#d7e3f2;border-color:#2c3e5c}body.dark .result{color:#d7e3f2}body.dark .gray{background:#24344d;color:#b7c6da}
 tr[draggable=true]{cursor:grab}tr.dragging{opacity:.45;background:#e8f1ff}body.dark tr.dragging{background:#1e2c44}.dragHandle{cursor:grab;font-size:22px;line-height:1;padding:8px 10px;border:1px solid #d7e1ee;border-radius:10px;background:#f8fbff;color:#52627a;user-select:none}.dragHandle:active{cursor:grabbing}.provider.dragging{opacity:.55}body.dark .dragHandle{background:#0b1526;border-color:#2c3e5c;color:#b7c6da}
 .modelBar{margin:10px 0}.modelPanel{margin-top:8px}.modelItem{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line,#e5e7eb)}
+.famCard{border:1px solid #d7e1ee;border-radius:16px;padding:14px 16px;margin-top:12px;background:#fbfdff}
+.famHead{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.famHead strong{font-size:17px}
+.famHead .muted{flex:1;min-width:200px;word-break:break-all}
+.famPanel{margin-top:10px}
+.modelItem{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 6px;border-bottom:1px solid #e8eef7;cursor:pointer;margin:0}
+.modelItem input{width:19px;height:19px;margin:0;accent-color:#0b5fa5}
+.modelName{font-size:15px;font-weight:650;word-break:break-all}
+body.dark .famCard{background:#101c2f;border-color:#24344d}
+body.dark .modelItem{border-color:#24344d}
