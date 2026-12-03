@@ -23,7 +23,7 @@ Big gateways (thousands of files) cannot be fully reviewed by their users. This 
 
 - `REGISTRATION.md` — free-tier registration steps, model notes, and quota rules for NVIDIA / Cohere / Cloudflare.
 - `docs/GATEWAY-MANUAL.md` — how the gateway works, what each file does, manual and automatic deployment.
-- `docs/TUTORIAL.md` — beginner tutorial with diagrams: local (Windows) and server (Linux VPS) in three steps each, keys pasted in the settings page, no file editing.
+- `docs/TUTORIAL.md` — beginner tutorial with diagrams: local (Windows), server (Linux VPS), and external access through Cloudflare Tunnel; keys pasted in the settings page, no file editing.
 - `install-server.sh` — one-click Linux server installer (systemd service + gateway token).
 - `docs/architecture.svg` — architecture diagram.
 - `install-windows.ps1` — Windows installer (local only, contains no keys).
