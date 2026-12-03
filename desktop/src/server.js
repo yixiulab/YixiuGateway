@@ -311,7 +311,7 @@ async function fetchProviderModels(providerId) {
   const RECOMMENDED = {
     nvidia: ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'google/gemma-3-4b-it'],
     cohere: ['command-a-03-2025'],
-    cloudflare: ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/meta/llama-3.2-3b-instruct'],
+    cloudflare: ['@cf/openai/gpt-oss-20b', '@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/meta/llama-3.2-3b-instruct'],
     gemini: ['gemini-3.1-flash-lite'],
     openrouter: ['openrouter/free']
   };
