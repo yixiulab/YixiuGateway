@@ -286,11 +286,14 @@ function publicState() {
   const cfUsed = cfProviders.reduce((a, p) => a + (p.quota.used || 0), 0);
   const quotaSummary = { cloudflare: { accounts: cfProviders.length, used: cfUsed, total: cfProviders.length * 10000, remaining: Math.max(0, cfProviders.length * 10000 - cfUsed) } };
   const recent = stats.usage.slice(-50).reverse().map(e => ({ ts: e.ts, provider: e.provider, model: e.model, keyId: e.keyId, status: e.status, ok: !!e.ok, latencyMs: e.latencyMs || null, promptTokens: e.promptTokens || 0, completionTokens: e.completionTokens || 0, tokens: (e.promptTokens || 0) + (e.completionTokens || 0), error: e.error || '' }));
+  const byDay = {};
+  for (const e of stats.usage) { const d = String(e.ts || '').slice(0, 10); if (!d) continue; byDay[d] = byDay[d] || { date: d, calls: 0, ok: 0, fail: 0, tokens: 0 }; byDay[d].calls++; if (e.ok) byDay[d].ok++; else byDay[d].fail++; byDay[d].tokens += (e.promptTokens || 0) + (e.completionTokens || 0); }
+  const history = Object.values(byDay).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30);
   return {
     ok: true, version: 4, startedAt: server && server.startedAt, port: cfg.port, routingMode: cfg.routingMode,
     externalAccess: !!cfg.externalAccess, hasGatewayToken: !!cfg.gatewayToken, gatewayToken: cfg.gatewayToken || '', sheetUrl: cfg.sheetUrl || '', sheetAutoSync: !!cfg.sheetAutoSync, fixedUrl: cfg.fixedUrl || '',
     totals: { todayCalls: stats.totalToday, todayOk: stats.okToday, todayTokens: stats.tokensToday, avgLatency: stats.avgLatency, successRate: stats.totalToday ? Math.round(stats.okToday * 100 / stats.totalToday) : 100 },
-    providers, routes: cfg.routes, recent, quotaSummary,
+    providers, routes: cfg.routes, recent, history, quotaSummary,
     tunnel: { status: tunnel.status, url: tunnel.url, startedAt: tunnel.startedAt, error: tunnel.error }
   };
 }
@@ -485,7 +488,7 @@ function start(options = {}) {
     if (req.method === 'OPTIONS') { sendJson(res, 200, { ok: true }); return; }
     try {
       if (u.pathname === '/health') { sendJson(res, 200, { ok: true }); return; }
-      const localOnly = ['/api/state', '/api/keys', '/api/keys/test', '/api/routing', '/api/sheet/import', '/api/token/reset', '/api/token/set', '/api/tunnel/start', '/api/tunnel/stop', '/api/tunnel/reset', '/api/settings', '/api/update/check', '/api/update/apply', '/api/keys/reorder', '/api/providers/reorder'].includes(u.pathname);
+      const localOnly = ['/api/state', '/api/keys', '/api/keys/test', '/api/routing', '/api/sheet/import', '/api/token/reset', '/api/token/set', '/api/tunnel/start', '/api/tunnel/stop', '/api/tunnel/reset', '/api/settings', '/api/update/check', '/api/update/apply', '/api/keys/reorder', '/api/providers/reorder', '/api/logs/download'].includes(u.pathname);
       if (localOnly && isExternal(req) && !cfg.allowRemoteSettings) { sendJson(res, 403, { error: { message: 'settings are local only' } }); return; }
       if (u.pathname === '/api/state') { sendJson(res, 200, publicState()); return; }
       if (u.pathname === '/v1/models') { if (!authorized(req)) { sendJson(res, 401, { error: { message: 'unauthorized' } }); return; } const data = [{ id: 'group/free-eco', object: 'model', owned_by: 'yixiu-gateway' }]; for (const c of candidates()) data.push({ id: c.provider.id + '/' + c.model, object: 'model', owned_by: c.provider.id }); sendJson(res, 200, { object: 'list', data }); return; }
@@ -512,6 +515,7 @@ function start(options = {}) {
       if (u.pathname === '/api/token/reset' && req.method === 'POST') { cfg.gatewayToken = crypto.randomBytes(24).toString('hex'); cfg.externalAccess = true; saveConfig(); fs.writeFileSync(path.join(dataDir, 'token.txt'), cfg.gatewayToken); sendJson(res, 200, { ok: true, token: cfg.gatewayToken }); return; }
       if (u.pathname === '/api/token/set' && req.method === 'POST') { const b = await readBody(req); const t = String(b.token || '').trim(); cfg.gatewayToken = t || crypto.randomBytes(24).toString('hex'); cfg.externalAccess = true; saveConfig(); fs.writeFileSync(path.join(dataDir, 'token.txt'), cfg.gatewayToken); sendJson(res, 200, { ok: true, token: cfg.gatewayToken }); return; }
       if (u.pathname === '/api/update/check' && req.method === 'GET') { try { sendJson(res, 200, await checkUpdate()); } catch (e) { sendJson(res, 200, { current: appVersion, hasUpdate: false, error: e.message }); } return; }
+      if (u.pathname === '/api/logs/download') { const data = fs.existsSync(usagePath) ? fs.readFileSync(usagePath) : Buffer.from(''); res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="gateway-usage.jsonl"', 'Content-Length': data.length }); res.end(data); return; }
       if (u.pathname === '/api/update/apply' && req.method === 'POST') { try { sendJson(res, 200, await applyUpdate()); } catch (e) { sendJson(res, 500, { error: { message: e.message } }); } return; }
       if (u.pathname === '/api/settings' && req.method === 'POST') { const b = await readBody(req); if (b.gatewayToken) cfg.gatewayToken = b.gatewayToken; if (typeof b.externalAccess === 'boolean') cfg.externalAccess = b.externalAccess; if (typeof b.sheetAutoSync === 'boolean') cfg.sheetAutoSync = b.sheetAutoSync; if (typeof b.fixedUrl === 'string') cfg.fixedUrl = b.fixedUrl.trim(); saveConfig(); sendJson(res, 200, { ok: true }); return; }
       if (u.pathname === '/api/tunnel/start' && req.method === 'POST') { await startTunnel(); sendJson(res, 200, { ok: true, tunnel: { status: tunnel.status, url: tunnel.url, error: tunnel.error } }); return; }
