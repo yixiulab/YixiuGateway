@@ -1,0 +1,393 @@
+'use strict';
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+
+const PRICES = {
+  '@cf/meta/llama-3.2-3b-instruct': { input: 4625, output: 30475 },
+  '@cf/meta/llama-4-scout-17b-16e-instruct': { input: 24545, output: 77273 },
+  '@cf/qwen/qwen2.5-coder-32b-instruct': { input: 60000, output: 90909 },
+  '@cf/google/gemma-4-26b-a4b-it': { input: 10000, output: 20000 },
+  '@cf/openai/gpt-oss-20b': { input: 18182, output: 27273 },
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast': { input: 26667, output: 204545 },
+  '@cf/openai/gpt-oss-120b': { input: 31818, output: 68182 },
+  '@cf/qwen/qwen3.8-27b': { input: 33333, output: 200000 }
+};
+const KNOWN = {
+  nvidia: { name: 'NVIDIA', baseUrl: 'https://integrate.api.nvidia.com/v1', models: ['nvidia/nemotron-3.5-super-vl-120b-a12b'] },
+  cohere: { name: 'Cohere', baseUrl: 'https://api.cohere.ai/compatibility/v1', models: ['command-a-03-2025'] },
+  cloudflare: { name: 'Cloudflare', baseUrl: '', models: ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/meta/llama-3.2-3b-instruct'] },
+  groq: { name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', models: [] },
+  openrouter: { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', models: ['openrouter/free'] }
+};
+
+let cfg = null;
+let dataDir = '';
+let configPath = '';
+let usagePath = '';
+let server = null;
+let tunnel = { proc: null, url: '', status: 'stopped', startedAt: null, error: '' };
+let rr = 0;
+
+function id(prefix) { return prefix + '_' + crypto.randomBytes(5).toString('hex'); }
+function nowIso() { return new Date().toISOString(); }
+function todayKey(d = new Date()) { return d.toISOString().slice(0, 10); }
+function monthKey(d = new Date()) { return d.toISOString().slice(0, 7); }
+function maskKey(v) { if (!v) return ''; return v.length <= 8 ? '••••' : v.slice(0, 4) + '••••' + v.slice(-4); }
+function defaultConfig() {
+  return {
+    version: 4, host: '127.0.0.1', port: 3427,
+    gatewayToken: '', requireToken: false, externalAccess: false, allowRemoteSettings: false,
+    routingMode: 'sequential', sheetUrl: '', sheetAutoSync: false,
+    providers: [
+      { id: 'nvidia', name: 'NVIDIA', baseUrl: KNOWN.nvidia.baseUrl, enabled: true, models: KNOWN.nvidia.models.slice(), keys: [] },
+      { id: 'cohere', name: 'Cohere', baseUrl: KNOWN.cohere.baseUrl, enabled: true, models: KNOWN.cohere.models.slice(), keys: [] },
+      { id: 'cloudflare', name: 'Cloudflare', baseUrl: '', enabled: true, models: KNOWN.cloudflare.models.slice(), keys: [] }
+    ],
+    routes: [
+      { provider: 'nvidia', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', enabled: true },
+      { provider: 'cohere', model: 'command-a-03-2025', enabled: true },
+      { provider: 'cloudflare', model: '@cf/meta/llama-4-scout-17b-16e-instruct', enabled: true },
+      { provider: 'cloudflare', model: '@cf/meta/llama-3.2-3b-instruct', enabled: true }
+    ]
+  };
+}
+function normalizeConfig(raw) {
+  const base = defaultConfig();
+  const c = Object.assign(base, raw || {});
+  c.providers = Array.isArray(c.providers) ? c.providers : base.providers;
+  for (const p of c.providers) {
+    p.models = Array.isArray(p.models) ? p.models : [];
+    if (!Array.isArray(p.keys)) p.keys = [];
+    if (p.apiKey) { p.keys.push({ id: id('key'), label: p.name + ' Key', value: p.apiKey, enabled: true, priority: p.keys.length + 1, source: 'migrated' }); delete p.apiKey; }
+    for (const k of p.keys) { k.id = k.id || id('key'); k.enabled = k.enabled !== false; k.priority = Number(k.priority || 1); k.state = k.state || {}; }
+    if (p.enabled === undefined) p.enabled = true;
+  }
+  if (!Array.isArray(c.routes) || !c.routes.length) {
+    const routes = [];
+    const group = c.groups && (c.groups['free-eco'] || c.groups.freeEco);
+    if (Array.isArray(group)) for (const r of group) { const s = String(r); const i = s.indexOf('/'); if (i > 0) routes.push({ provider: s.slice(0, i), model: s.slice(i + 1), enabled: true }); }
+    c.routes = routes.length ? routes : base.routes;
+  }
+  delete c.groups;
+  return c;
+}
+function saveConfig() { fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2)); }
+function loadConfig() {
+  fs.mkdirSync(dataDir, { recursive: true });
+  if (!fs.existsSync(configPath)) {
+    const legacy = process.platform === 'win32' ? 'C:\\MuseTest\\yixiu-gateway\\config.json' : '';
+    if (legacy && fs.existsSync(legacy)) { try { cfg = normalizeConfig(JSON.parse(fs.readFileSync(legacy, 'utf8'))); } catch { cfg = defaultConfig(); } }
+    else cfg = defaultConfig();
+    saveConfig();
+  } else {
+    try { cfg = normalizeConfig(JSON.parse(fs.readFileSync(configPath, 'utf8'))); } catch { cfg = defaultConfig(); }
+    saveConfig();
+  }
+}
+function readUsage() {
+  if (!fs.existsSync(usagePath)) return [];
+  const lines = fs.readFileSync(usagePath, 'utf8').split(/\r?\n/).filter(Boolean);
+  const out = [];
+  for (const line of lines.slice(-5000)) { try { out.push(JSON.parse(line)); } catch {} }
+  return out;
+}
+function logUsage(e) { fs.mkdirSync(dataDir, { recursive: true }); fs.appendFileSync(usagePath, JSON.stringify(e) + '\n'); }
+function providerById(pid) { return cfg.providers.find(p => p.id === pid); }
+function keyById(pid, kid) { const p = providerById(pid); return p && p.keys.find(k => k.id === kid); }
+function isExternal(req) {
+  const h = req.headers || {};
+  if (h['cf-connecting-ip'] || h['cf-ray'] || h['x-forwarded-for']) return true;
+  const host = String(h.host || '').split(':')[0].toLowerCase();
+  return host && host !== 'localhost' && host !== '127.0.0.1' && !/^192\.168\./.test(host) && !/^10\./.test(host) && !/^172\.(1[6-9]|2\d|3[0-1])\./.test(host);
+}
+function tokenMatches(req) {
+  const token = cfg.gatewayToken || '';
+  if (!token) return false;
+  const auth = String(req.headers.authorization || '');
+  const bearer = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+  const x = String(req.headers['x-api-key'] || '');
+  return bearer === token || x === token;
+}
+function authorized(req) {
+  if (isExternal(req) || cfg.requireToken === true) return tokenMatches(req);
+  if (cfg.requireToken === false) return true;
+  return !cfg.gatewayToken || tokenMatches(req);
+}
+function sendJson(res, status, obj) { const body = JSON.stringify(obj); res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key', 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS' }); res.end(body); }
+function readBody(req) { return new Promise(resolve => { let d = ''; req.on('data', c => { d += c; if (d.length > 8 * 1024 * 1024) req.destroy(); }); req.on('end', () => { try { resolve(d ? JSON.parse(d) : {}); } catch { resolve({}); } }); }); }
+function upstreamUrl(baseUrl, suffix) { return String(baseUrl || '').replace(/\/+$/, '') + suffix; }
+function fetchJson(url, options = {}) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const lib = u.protocol === 'http:' ? http : https;
+    const body = options.body ? JSON.stringify(options.body) : null;
+    const req = lib.request(u, { method: options.method || 'GET', headers: Object.assign({ 'Content-Type': 'application/json' }, options.headers || {}, body ? { 'Content-Length': Buffer.byteLength(body) } : {}), timeout: options.timeout || 120000 }, res => {
+      let d = ''; res.on('data', c => d += c); res.on('end', () => { let parsed = null; try { parsed = JSON.parse(d); } catch {} resolve({ status: res.statusCode, headers: res.headers, text: d, json: parsed }); });
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+    if (body) req.write(body);
+    req.end();
+  });
+}
+function fetchText(url, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url); const lib = u.protocol === 'http:' ? http : https;
+    const req = lib.get(u, { headers: { 'User-Agent': 'YixiuGatewayDesktop' }, timeout: 30000 }, res => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects < 5) { res.resume(); resolve(fetchText(new URL(res.headers.location, u).toString(), redirects + 1)); return; }
+      let d = ''; res.on('data', c => d += c); res.on('end', () => resolve({ status: res.statusCode, text: d, headers: res.headers }));
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout'))); req.on('error', reject);
+  });
+}
+function parseCsv(text) {
+  const rows = []; let row = [], cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i], next = text[i + 1];
+    if (quoted) { if (ch === '"' && next === '"') { cell += '"'; i++; } else if (ch === '"') quoted = false; else cell += ch; }
+    else if (ch === '"') quoted = true;
+    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+    else if (ch !== '\r') cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => String(c).trim()));
+}
+function sheetCsvUrl(input) {
+  const url = String(input || '').trim();
+  const m = url.match(/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  if (m) { const gid = (url.match(/[?#&]gid=([0-9]+)/) || [])[1] || '0'; return `https://docs.google.com/spreadsheets/d/${m[1]}/export?format=csv&gid=${gid}`; }
+  return url;
+}
+function pick(row, names) { for (const n of names) { const k = Object.keys(row).find(x => x.toLowerCase().replace(/[^a-z0-9]/g, '') === n); if (k && String(row[k]).trim()) return String(row[k]).trim(); } return ''; }
+function ensureProvider(pidRaw, baseUrl, model) {
+  const pid = String(pidRaw || 'custom').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'custom';
+  let p = providerById(pid);
+  if (!p) { const known = KNOWN[pid] || {}; p = { id: pid, name: known.name || pidRaw || pid, baseUrl: baseUrl || known.baseUrl || '', enabled: true, models: [], keys: [] }; cfg.providers.push(p); }
+  if (baseUrl) p.baseUrl = baseUrl;
+  if (model && !p.models.includes(model)) p.models.push(model);
+  if (model && !cfg.routes.some(r => r.provider === pid && r.model === model)) cfg.routes.push({ provider: pid, model, enabled: true });
+  return p;
+}
+async function importSheet(url) {
+  const csvUrl = sheetCsvUrl(url);
+  if (!/^https:\/\//i.test(csvUrl)) throw new Error('只支持 https 表格链接');
+  const got = await fetchText(csvUrl);
+  if (got.status !== 200 || /<html/i.test(got.text.slice(0, 200))) throw new Error('表格读不到：请把表格设为“知道链接的人可查看”，或改用 CSV 链接');
+  const rows = parseCsv(got.text);
+  if (rows.length < 2) throw new Error('表格里没有数据行');
+  const headers = rows[0].map(h => String(h).trim());
+  let imported = 0, updated = 0, skipped = 0;
+  for (const cells of rows.slice(1)) {
+    const row = {}; headers.forEach((h, i) => row[h] = cells[i] || '');
+    const key = pick(row, ['key', 'apikey', 'api', 'token', 'secret']);
+    const provider = pick(row, ['provider', 'platform', 'vendor', 'service']);
+    const model = pick(row, ['model', 'modelid']);
+    const baseUrl = pick(row, ['baseurl', 'base', 'url', 'endpoint']);
+    const label = pick(row, ['label', 'name', 'note', 'remark']);
+    if (!key || !provider) { skipped++; continue; }
+    const p = ensureProvider(provider, baseUrl, model);
+    const existing = p.keys.find(k => k.value === key);
+    if (existing) { existing.label = label || existing.label; existing.source = 'sheet'; updated++; }
+    else { p.keys.push({ id: id('key'), label: label || (p.name + ' Key ' + (p.keys.length + 1)), value: key, enabled: true, priority: p.keys.length + 1, source: 'sheet', state: {} }); imported++; }
+  }
+  cfg.sheetUrl = url; saveConfig();
+  return { imported, updated, skipped, totalRows: rows.length - 1 };
+}
+function candidates() {
+  const list = [];
+  cfg.routes.forEach((r, routeIndex) => {
+    if (r.enabled === false) return;
+    const p = providerById(r.provider); if (!p || p.enabled === false || !p.baseUrl) return;
+    const keys = p.keys.filter(k => k.enabled !== false && k.value).sort((a, b) => (a.priority || 1) - (b.priority || 1));
+    for (const k of keys) list.push({ provider: p, model: r.model, key: k, routeIndex });
+  });
+  return list;
+}
+function usageStats() {
+  const usage = readUsage(); const today = todayKey(), month = monthKey();
+  const byKey = {}, byProvider = {}, byModel = {};
+  let totalToday = 0, okToday = 0, tokensToday = 0, latencySum = 0, latencyCount = 0;
+  for (const e of usage) {
+    const day = String(e.ts || '').slice(0, 10), mon = String(e.ts || '').slice(0, 7);
+    const add = (obj, k) => { obj[k] = obj[k] || { calls: 0, ok: 0, fail: 0, tokens: 0, latencySum: 0, latencyCount: 0, monthCalls: 0, neurons: 0, lastAt: '', lastStatus: null }; return obj[k]; };
+    const ks = add(byKey, e.keyId || ''), ps = add(byProvider, e.provider || ''), ms = add(byModel, (e.provider || '') + '/' + (e.model || ''));
+    for (const s of [ks, ps, ms]) { if (mon === month) s.monthCalls++; s.lastAt = e.ts || s.lastAt; s.lastStatus = e.status; }
+    if (day === today) {
+      totalToday++; if (e.ok) okToday++;
+      const tokens = (e.promptTokens || 0) + (e.completionTokens || 0); tokensToday += tokens;
+      if (e.latencyMs) { latencySum += e.latencyMs; latencyCount++; }
+      for (const s of [ks, ps, ms]) { s.calls++; if (e.ok) s.ok++; else s.fail++; s.tokens += tokens; if (e.latencyMs) { s.latencySum += e.latencyMs; s.latencyCount++; } }
+      const price = PRICES[e.model]; if (price) { const n = ((e.promptTokens || 0) * price.input + (e.completionTokens || 0) * price.output) / 1000000; ks.neurons += n; ps.neurons += n; ms.neurons += n; }
+    }
+  }
+  return { usage, byKey, byProvider, byModel, totalToday, okToday, tokensToday, avgLatency: latencyCount ? Math.round(latencySum / latencyCount) : null };
+}
+function keyStatus(k, stats) {
+  const st = k.state || {}; const now = Date.now();
+  if (k.enabled === false) return { code: 'disabled', label: '已停用', color: 'gray' };
+  if (!k.value) return { code: 'missing', label: '未填 Key', color: 'gray' };
+  if (st.cooldownUntil && new Date(st.cooldownUntil).getTime() > now) return { code: 'limited', label: '限流冷却', color: 'yellow' };
+  if (st.lastStatus === 401 || st.lastStatus === 403) return { code: 'invalid', label: 'Key 无效', color: 'red' };
+  if (st.lastStatus === 429) return { code: 'limited', label: '已限流', color: 'yellow' };
+  if (st.lastStatus >= 200 && st.lastStatus < 300) return { code: 'ok', label: '可用', color: 'green' };
+  const s = stats.byKey[k.id]; if (s && s.ok > 0) return { code: 'ok', label: '可用', color: 'green' };
+  if (st.lastStatus) return { code: 'error', label: '异常 ' + st.lastStatus, color: 'red' };
+  return { code: 'unknown', label: '未测试', color: 'blue' };
+}
+function quotaFor(p, stats) {
+  const s = stats.byProvider[p.id] || { calls: 0, monthCalls: 0, neurons: 0 };
+  if (p.id === 'cloudflare') return { label: '今日 Neurons 估算', used: Math.round(s.neurons || 0), total: 10000, unit: 'Neurons', percent: Math.min(100, Math.round((s.neurons || 0) / 100)) };
+  if (p.id === 'cohere') return { label: '本月调用', used: s.monthCalls || 0, total: 1000, unit: '次', percent: Math.min(100, Math.round((s.monthCalls || 0) / 10)) };
+  if (p.id === 'nvidia') return { label: '速率上限约 40 次/分钟', used: s.calls || 0, total: null, unit: '今日调用', percent: null };
+  return { label: '今日调用', used: s.calls || 0, total: null, unit: '次', percent: null };
+}
+function publicState() {
+  const stats = usageStats();
+  const providers = cfg.providers.map(p => ({
+    id: p.id, name: p.name, baseUrl: p.baseUrl, enabled: p.enabled !== false, models: p.models,
+    quota: quotaFor(p, stats), today: stats.byProvider[p.id] || { calls: 0, ok: 0, fail: 0, tokens: 0 },
+    keys: p.keys.map(k => ({ id: k.id, label: k.label, masked: maskKey(k.value), hasKey: !!k.value, enabled: k.enabled !== false, priority: k.priority || 1, source: k.source || 'manual', status: keyStatus(k, stats), today: stats.byKey[k.id] || { calls: 0, ok: 0, fail: 0, tokens: 0 }, lastCheckedAt: (k.state || {}).lastCheckedAt || '', lastError: (k.state || {}).lastError || '' }))
+  }));
+  const recent = stats.usage.slice(-30).reverse().map(e => ({ ts: e.ts, provider: e.provider, model: e.model, keyId: e.keyId, status: e.status, ok: !!e.ok, latencyMs: e.latencyMs || null, tokens: (e.promptTokens || 0) + (e.completionTokens || 0) }));
+  return {
+    ok: true, version: 4, startedAt: server && server.startedAt, port: cfg.port, routingMode: cfg.routingMode,
+    externalAccess: !!cfg.externalAccess, hasGatewayToken: !!cfg.gatewayToken, sheetUrl: cfg.sheetUrl || '', sheetAutoSync: !!cfg.sheetAutoSync,
+    totals: { todayCalls: stats.totalToday, todayOk: stats.okToday, todayTokens: stats.tokensToday, avgLatency: stats.avgLatency, successRate: stats.totalToday ? Math.round(stats.okToday * 100 / stats.totalToday) : 100 },
+    providers, routes: cfg.routes, recent,
+    tunnel: { status: tunnel.status, url: tunnel.url, startedAt: tunnel.startedAt, error: tunnel.error }
+  };
+}
+async function testKey(providerId, keyId) {
+  const p = providerById(providerId); const k = keyById(providerId, keyId);
+  if (!p || !k) throw new Error('找不到这个 Key');
+  const model = (cfg.routes.find(r => r.provider === providerId) || {}).model || p.models[0];
+  if (!model) throw new Error('这个供应商还没设置模型');
+  const started = Date.now();
+  const r = await fetchJson(upstreamUrl(p.baseUrl, '/chat/completions'), { method: 'POST', headers: { Authorization: 'Bearer ' + k.value }, body: { model, messages: [{ role: 'user', content: 'Reply OK' }], max_tokens: 32 }, timeout: 60000 });
+  const latencyMs = Date.now() - started;
+  k.state = k.state || {}; k.state.lastStatus = r.status; k.state.lastCheckedAt = nowIso(); k.state.lastError = r.status >= 200 && r.status < 300 ? '' : ('HTTP ' + r.status);
+  if (r.status === 429) k.state.cooldownUntil = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+  saveConfig();
+  logUsage({ ts: nowIso(), provider: p.id, model, keyId: k.id, status: r.status, ok: r.status >= 200 && r.status < 300, latencyMs, promptTokens: (r.json && r.json.usage && r.json.usage.prompt_tokens) || 0, completionTokens: (r.json && r.json.usage && r.json.usage.completion_tokens) || 0, test: true });
+  return { status: r.status, ok: r.status >= 200 && r.status < 300, latencyMs };
+}
+function orderedCandidates() {
+  const list = candidates(); const stats = usageStats(); const now = Date.now();
+  const healthy = list.filter(c => { const until = c.key.state && c.key.state.cooldownUntil; return !(until && new Date(until).getTime() > now); });
+  const pool = healthy.length ? healthy : list;
+  if (cfg.routingMode === 'balanced') {
+    return pool.slice().sort((a, b) => {
+      const sa = stats.byKey[a.key.id] || { calls: 0 }, sb = stats.byKey[b.key.id] || { calls: 0 };
+      return (sa.calls - sb.calls) || (a.routeIndex - b.routeIndex) || ((a.key.priority || 1) - (b.key.priority || 1));
+    });
+  }
+  return pool;
+}
+async function handleChat(req, res, body) {
+  const requested = String(body.model || 'group/free-eco');
+  let pool = orderedCandidates();
+  if (requested !== 'group/free-eco') {
+    const direct = pool.filter(c => (c.provider.id + '/' + c.model) === requested || c.model === requested);
+    if (direct.length) pool = direct;
+  }
+  if (!pool.length) { sendJson(res, 503, { error: { message: 'no available provider key' } }); return; }
+  let last = null;
+  for (const c of pool) {
+    const started = Date.now();
+    try {
+      const upstreamBody = Object.assign({}, body, { model: c.model });
+      const r = await fetchJson(upstreamUrl(c.provider.baseUrl, '/chat/completions'), { method: 'POST', headers: { Authorization: 'Bearer ' + c.key.value }, body: upstreamBody, timeout: 180000 });
+      const latencyMs = Date.now() - started;
+      const ok = r.status >= 200 && r.status < 300;
+      c.key.state = c.key.state || {}; c.key.state.lastStatus = r.status; c.key.state.lastCheckedAt = nowIso(); c.key.state.lastError = ok ? '' : ('HTTP ' + r.status);
+      if (r.status === 429) c.key.state.cooldownUntil = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+      saveConfig();
+      logUsage({ ts: nowIso(), provider: c.provider.id, model: c.model, keyId: c.key.id, status: r.status, ok, latencyMs, promptTokens: (r.json && r.json.usage && r.json.usage.prompt_tokens) || 0, completionTokens: (r.json && r.json.usage && r.json.usage.completion_tokens) || 0 });
+      if (ok) { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' }); res.end(r.text); return; }
+      last = r;
+      if (![401, 403, 404, 408, 409, 429, 500, 502, 503, 504].includes(r.status)) break;
+    } catch (e) {
+      const latencyMs = Date.now() - started;
+      c.key.state = c.key.state || {}; c.key.state.lastStatus = 0; c.key.state.lastCheckedAt = nowIso(); c.key.state.lastError = e.message; saveConfig();
+      logUsage({ ts: nowIso(), provider: c.provider.id, model: c.model, keyId: c.key.id, status: 0, ok: false, latencyMs, promptTokens: 0, completionTokens: 0 });
+      last = { status: 502, text: JSON.stringify({ error: { message: e.message } }) };
+    }
+  }
+  res.writeHead((last && last.status) || 502, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
+  res.end((last && last.text) || JSON.stringify({ error: { message: 'all providers failed' } }));
+}
+function cloudflaredPath() {
+  const candidates = [path.join(dataDir, 'cloudflared.exe'), path.join(dataDir, 'cloudflared'), 'C:\\MuseTest\\yixiu-gateway\\cloudflared.exe'];
+  return candidates.find(p => fs.existsSync(p)) || candidates[0];
+}
+async function ensureCloudflared() {
+  const p = cloudflaredPath(); if (fs.existsSync(p)) return p;
+  const rel = await fetchJson('https://api.github.com/repos/cloudflare/cloudflared/releases/latest', { headers: { 'User-Agent': 'YixiuGatewayDesktop' } });
+  const asset = rel.json && rel.json.assets && rel.json.assets.find(a => a.name === 'cloudflared-windows-amd64.exe');
+  if (!asset) throw new Error('找不到 cloudflared 下载文件');
+  const got = await fetchText(asset.browser_download_url);
+  throw new Error('自动下载未完成，请把 cloudflared.exe 放到软件数据目录');
+}
+function startTunnel() {
+  if (tunnel.proc) return tunnel;
+  const exe = cloudflaredPath();
+  if (!fs.existsSync(exe)) { tunnel = { proc: null, url: '', status: 'error', startedAt: null, error: '缺少 cloudflared.exe' }; return tunnel; }
+  if (!cfg.gatewayToken) { cfg.gatewayToken = crypto.randomBytes(24).toString('hex'); }
+  cfg.externalAccess = true; saveConfig();
+  const logPath = path.join(dataDir, 'quick-tunnel.log');
+  const out = fs.openSync(logPath, 'a');
+  const proc = spawn(exe, ['tunnel', '--url', 'http://127.0.0.1:' + cfg.port, '--logfile', logPath, '--loglevel', 'info'], { cwd: dataDir, windowsHide: true, stdio: ['ignore', out, out] });
+  tunnel = { proc, url: '', status: 'starting', startedAt: nowIso(), error: '' };
+  proc.on('exit', () => { if (tunnel.proc === proc) tunnel = { proc: null, url: '', status: 'stopped', startedAt: null, error: '' }; });
+  const timer = setInterval(() => {
+    try { const text = fs.readFileSync(logPath, 'utf8'); const m = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/); if (m) { tunnel.url = m[0]; tunnel.status = 'running'; clearInterval(timer); } } catch {}
+  }, 1000);
+  setTimeout(() => clearInterval(timer), 60000);
+  return tunnel;
+}
+function stopTunnel() { if (tunnel.proc) { try { tunnel.proc.kill(); } catch {} } tunnel = { proc: null, url: '', status: 'stopped', startedAt: null, error: '' }; return tunnel; }
+function resetTunnel() { stopTunnel(); return startTunnel(); }
+
+function start(options = {}) {
+  dataDir = options.dataDir || process.env.YIXIU_DATA_DIR || path.join(__dirname, '..', 'data');
+  configPath = path.join(dataDir, 'config.json'); usagePath = path.join(dataDir, 'usage.jsonl');
+  loadConfig(); if (options.port) cfg.port = options.port;
+  server = http.createServer(async (req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    if (req.method === 'OPTIONS') { sendJson(res, 200, { ok: true }); return; }
+    try {
+      if (u.pathname === '/health') { sendJson(res, 200, { ok: true }); return; }
+      const localOnly = ['/api/state', '/api/keys', '/api/keys/test', '/api/routing', '/api/sheet/import', '/api/token/reset', '/api/tunnel/start', '/api/tunnel/stop', '/api/tunnel/reset', '/api/settings'].includes(u.pathname);
+      if (localOnly && isExternal(req) && !cfg.allowRemoteSettings) { sendJson(res, 403, { error: { message: 'settings are local only' } }); return; }
+      if (u.pathname === '/api/state') { sendJson(res, 200, publicState()); return; }
+      if (u.pathname === '/v1/models') { if (!authorized(req)) { sendJson(res, 401, { error: { message: 'unauthorized' } }); return; } const data = [{ id: 'group/free-eco', object: 'model', owned_by: 'yixiu-gateway' }]; for (const c of candidates()) data.push({ id: c.provider.id + '/' + c.model, object: 'model', owned_by: c.provider.id }); sendJson(res, 200, { object: 'list', data }); return; }
+      if (u.pathname === '/v1/chat/completions' && req.method === 'POST') { if (!authorized(req)) { sendJson(res, 401, { error: { message: 'unauthorized' } }); return; } const body = await readBody(req); await handleChat(req, res, body); return; }
+      if (u.pathname === '/api/keys' && req.method === 'POST') {
+        const b = await readBody(req);
+        if (b.action === 'delete') { const p = providerById(b.providerId); if (p) p.keys = p.keys.filter(k => k.id !== b.keyId); saveConfig(); sendJson(res, 200, { ok: true }); return; }
+        if (b.action === 'toggle') { const k = keyById(b.providerId, b.keyId); if (k) k.enabled = !!b.enabled; saveConfig(); sendJson(res, 200, { ok: true }); return; }
+        const p = ensureProvider(b.providerId || b.provider || 'custom', b.baseUrl || '', b.model || '');
+        if (b.keyId) { const k = keyById(p.id, b.keyId); if (k) { if (b.value) k.value = b.value; k.label = b.label || k.label; k.enabled = b.enabled !== false; } }
+        else p.keys.push({ id: id('key'), label: b.label || (p.name + ' Key ' + (p.keys.length + 1)), value: b.value || '', enabled: b.enabled !== false, priority: p.keys.length + 1, source: 'manual', state: {} });
+        saveConfig(); sendJson(res, 200, { ok: true }); return;
+      }
+      if (u.pathname === '/api/keys/test' && req.method === 'POST') { const b = await readBody(req); const r = await testKey(b.providerId, b.keyId); sendJson(res, 200, Object.assign({ ok: true }, r)); return; }
+      if (u.pathname === '/api/routing' && req.method === 'POST') { const b = await readBody(req); if (['sequential', 'balanced'].includes(b.mode)) cfg.routingMode = b.mode; if (Array.isArray(b.routes)) cfg.routes = b.routes; saveConfig(); sendJson(res, 200, { ok: true }); return; }
+      if (u.pathname === '/api/sheet/import' && req.method === 'POST') { const b = await readBody(req); const r = await importSheet(b.url || cfg.sheetUrl); sendJson(res, 200, Object.assign({ ok: true }, r)); return; }
+      if (u.pathname === '/api/token/reset' && req.method === 'POST') { cfg.gatewayToken = crypto.randomBytes(24).toString('hex'); cfg.externalAccess = true; saveConfig(); fs.writeFileSync(path.join(dataDir, 'token.txt'), cfg.gatewayToken); sendJson(res, 200, { ok: true, token: cfg.gatewayToken }); return; }
+      if (u.pathname === '/api/settings' && req.method === 'POST') { const b = await readBody(req); if (b.gatewayToken) cfg.gatewayToken = b.gatewayToken; if (typeof b.externalAccess === 'boolean') cfg.externalAccess = b.externalAccess; if (typeof b.sheetAutoSync === 'boolean') cfg.sheetAutoSync = b.sheetAutoSync; saveConfig(); sendJson(res, 200, { ok: true }); return; }
+      if (u.pathname === '/api/tunnel/start' && req.method === 'POST') { startTunnel(); sendJson(res, 200, { ok: true, tunnel: { status: tunnel.status, url: tunnel.url, error: tunnel.error } }); return; }
+      if (u.pathname === '/api/tunnel/stop' && req.method === 'POST') { stopTunnel(); sendJson(res, 200, { ok: true }); return; }
+      if (u.pathname === '/api/tunnel/reset' && req.method === 'POST') { resetTunnel(); sendJson(res, 200, { ok: true, tunnel: { status: tunnel.status, url: tunnel.url, error: tunnel.error } }); return; }
+      sendJson(res, 404, { error: { message: 'not found' } });
+    } catch (e) { sendJson(res, 500, { error: { message: e.message } }); }
+  });
+  server.startedAt = nowIso();
+  return new Promise((resolve, reject) => { server.once('error', reject); server.listen(cfg.port, cfg.host || '127.0.0.1', () => resolve(server)); });
+}
+module.exports = { start, publicState };
