@@ -22,7 +22,7 @@
       <div class="muted">本机端口 3427</div>
       <div class="muted" id="sideKeys">Key 0 个</div>
     </div>
-    <div class="side-foot">v4.1.17 · Windows 便携版</div>
+    <div class="side-foot">v4.1.19 · Windows 便携版</div>
   </aside>
 
   <main class="main">
@@ -54,7 +54,7 @@
         <article class="card"><span>外网状态</span><strong id="tunnelState">未启动</strong><small id="tunnelUrl">本地模式</small></article>
       </div>
       <div class="panel quota-panel">
-        <div class="panel-head"><div><h2>额度与资源</h2><p>额度为估算值，官方余量以各站控制台为准。</p></div><div class="segmented"><button data-mode="sequential" class="modeBtn">顺序模式</button><button data-mode="balanced" class="modeBtn">均衡模式</button></div></div>
+        <div class="panel-head"><div><h2>额度与资源</h2><p>额度为估算值，官方余量以各站控制台为准。当前调度：<strong id="modeLabel">顺序模式</strong></p></div><div class="segmented"><button data-mode="sequential" class="modeBtn">顺序模式</button><button data-mode="balanced" class="modeBtn">均衡模式</button></div></div>
         <div id="quotaList" class="quota-list"></div>
       </div>
     </section>
@@ -65,7 +65,8 @@
         <div class="kv"><span>本机接口地址</span><code id="localUrl">http://127.0.0.1:3427/v1</code><button class="btn small soft copy" data-copy="localUrl">复制</button></div>
         <div class="kv"><span>外网接口地址</span><code id="externalUrl">尚未生成</code><button class="btn small soft copy" data-copy="externalUrl">复制</button></div>
         <div class="kv"><span>模型 ID</span><code>group/free-eco</code><button class="btn small soft" id="copyModel">复制</button></div>
-        <div class="kv"><span>网关令牌</span><code id="tokenState">外网必填 · 本地可空</code><span><button class="btn small soft" id="tokenCopy">复制令牌</button> <button class="btn small soft" id="tokenReset">重置令牌</button></span></div>
+        <div class="kv"><span>网关令牌</span><code id="tokenState">外网必填 · 本地可空</code><span><button class="btn small soft" id="tokenCopy">复制令牌</button> <button class="btn small soft" id="tokenReset">重新生成</button></span></div>
+        <div class="kv"><span>自定义令牌</span><input id="tokenCustom" placeholder="输入你自己的令牌，留空保存则自动生成" style="min-width:280px"><button class="btn small soft" id="tokenSave">保存并启用</button></div>
         <div id="tokenBox" class="result">外网访问时，把上面的网关令牌填到软件 API Key。</div>
       </div>
     </section>
@@ -94,7 +95,7 @@
         <div class="addr" id="externalAddr">尚未生成</div>
         <div class="row" style="margin-bottom:10px"><input id="namedHost" placeholder="固定地址，如 gateway.yixiulab.com" style="min-width:260px"><input id="namedToken" placeholder="Cloudflare Tunnel 令牌" style="min-width:260px"><button id="namedStart" class="btn primary">保存并启动固定地址</button></div>
         <div class="row"><button id="tunnelStart" class="btn primary">生成临时地址</button><button id="tunnelReset" class="btn soft">重置地址</button><button id="tunnelStop" class="btn danger">停止</button><button id="copyAddr" class="btn soft">复制填写信息</button></div>
-        <p class="hint">外网访问必须填网关令牌；不填会被拒绝。设置和 Key 管理只在本机软件里操作。</p>
+        <p class="hint">“保存并启动固定地址”：保存固定域名和 Cloudflare Tunnel 令牌并启动固定隧道，域名与令牌必须配对（域名已加到同一 Cloudflare 账号、隧道里二级域名指向 localhost:3427）。外网访问必须填网关令牌；不填会被拒绝。</p>
       </div>
     </section>
 
