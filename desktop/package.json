@@ -10,7 +10,7 @@
     "portable": {
       "artifactName": "YixiuGateway-Portable.exe"
     },
-    "productName": "YixiuGateway",
+    "productName": "Gateway",
     "win": {
       "target": "portable"
     }
@@ -27,5 +27,6 @@
     "dist": "electron-builder --win portable --x64",
     "start": "electron ."
   },
-  "version": "4.1.4"
+  "version": "4.1.5",
+  "productName": "Gateway"
 }
