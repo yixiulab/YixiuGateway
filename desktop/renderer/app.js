@@ -43,15 +43,21 @@ function renderProviders(){
   const wrap=$('providers'); wrap.innerHTML='';
   for(const p of state.providers){
     const div=document.createElement('div'); div.className='provider';
-    div.innerHTML=`<div class="provider-top"><div><h3>${esc(p.name)}</h3><div class="models">${esc(p.models.join(' · '))}</div><div class="muted">今日 ${fmt(p.today.calls)} 次 · Tokens ${fmt(p.today.tokens)}</div></div><span class="pill ${p.keys.some(k=>k.status.code==='ok')?'green':'gray'}">${p.keys.length} 个 Key</span></div>`;
+    div.innerHTML=`<div class="provider-top"><div><h3>${esc(p.name)}</h3><div class="models">${esc(p.models.join(' · '))}</div><div class="muted">今日 ${fmt(p.today.calls)} 次 · Tokens ${fmt(p.today.tokens)} · 顺序模式可拖动 Key 行调整先后</div></div><span class="pill ${p.keys.some(k=>k.status.code==='ok')?'green':'gray'}">${p.keys.length} 个 Key</span>${p.keys.length?'':'<button class="btn danger small delProvider">删除供应商</button>'}</div>`;
+    const dp=div.querySelector('.delProvider'); if(dp) dp.addEventListener('click', async ()=>{ if(!confirm('删除这个供应商？')) return; await api('/api/keys',{action:'deleteProvider',providerId:p.id}); toast('供应商已删除'); load(); });
     const table=document.createElement('table');
     table.innerHTML='<thead><tr><th>Key</th><th>状态</th><th>今日</th><th>启用</th><th>操作</th></tr></thead>';
     const tbody=document.createElement('tbody');
     if(!p.keys.length){ tbody.innerHTML='<tr><td colspan="5" class="muted">还没有 Key，在下方添加，或从 Google 表格导入。</td></tr>'; }
     for(const k of p.keys){
-      const tr=document.createElement('tr');
-      tr.innerHTML=`<td><strong>${esc(k.label)}</strong><div class="muted mono">${esc(k.masked)} · ${esc(k.source)}</div></td><td><span class="pill ${k.status.color}"><span class="dot"></span>${esc(k.status.label)}</span><div class="muted">${esc(k.lastError||'')}</div></td><td>${fmt(k.today.calls)} 次<div class="muted">成功 ${fmt(k.today.ok)} · Tokens ${fmt(k.today.tokens)}</div></td><td><label class="switch"><input type="checkbox" ${k.enabled?'checked':''}><span class="slider"></span></label></td><td><button class="btn soft small test">测试</button> <button class="btn danger small del">删除</button></td>`;
+      const tr=document.createElement('tr'); tr.draggable=true; tr.dataset.keyId=k.id; tr.title='拖动调整顺序';
+      tr.innerHTML=`<td><strong>${esc(k.label)}</strong><div class="muted mono">${esc(k.masked)} · ${esc(k.source)}</div></td><td><span class="pill ${k.status.color}"><span class="dot"></span>${esc(k.status.label)}</span><div class="muted">${esc(k.lastError||'')}</div></td><td>${fmt(k.today.calls)} 次<div class="muted">成功 ${fmt(k.today.ok)} · Tokens ${fmt(k.today.tokens)}</div></td><td><label class="switch"><input type="checkbox" ${k.enabled?'checked':''}><span class="slider"></span></label></td><td><button class="btn ghost small up">上移</button> <button class="btn ghost small down">下移</button> <button class="btn soft small test">测试</button> <button class="btn danger small del">删除</button></td>`;
       tr.querySelector('input').addEventListener('change', async e=>{ await api('/api/keys',{action:'toggle',providerId:p.id,keyId:k.id,enabled:e.target.checked}); toast('已更新'); load(); });
+      tr.querySelector('.up').addEventListener('click', async ()=>{ const prev=tr.previousElementSibling; if(prev) tbody.insertBefore(tr,prev); await saveOrder(p.id,tbody); });
+      tr.querySelector('.down').addEventListener('click', async ()=>{ const next=tr.nextElementSibling; if(next) tbody.insertBefore(next,tr); await saveOrder(p.id,tbody); });
+      tr.addEventListener('dragstart', e=>{ tr.classList.add('dragging'); e.dataTransfer.effectAllowed='move'; });
+      tr.addEventListener('dragend', async ()=>{ tr.classList.remove('dragging'); await saveOrder(p.id,tbody); });
+      tr.addEventListener('dragover', e=>{ e.preventDefault(); const dragging=tbody.querySelector('.dragging'); if(dragging&&dragging!==tr){ const rect=tr.getBoundingClientRect(); const after=(e.clientY-rect.top)>rect.height/2; tbody.insertBefore(dragging, after?tr.nextSibling:tr); } });
       tr.querySelector('.test').addEventListener('click', async ()=>{ toast('正在测试 '+k.label); try{ const r=await api('/api/keys/test',{providerId:p.id,keyId:k.id}); toast(r.ok?'测试通过':'测试返回 '+r.status); }catch(e){ toast(e.message); } load(); });
       tr.querySelector('.del').addEventListener('click', async ()=>{ if(!confirm('删除这个 Key？')) return; await api('/api/keys',{action:'delete',providerId:p.id,keyId:k.id}); toast('已删除'); load(); });
       tbody.appendChild(tr);
@@ -59,6 +65,7 @@ function renderProviders(){
     table.appendChild(tbody); div.appendChild(table); wrap.appendChild(div);
   }
 }
+async function saveOrder(providerId,tbody){ const keyIds=[...tbody.querySelectorAll('tr[data-key-id]')].map(x=>x.dataset.keyId); await api('/api/keys/reorder',{providerId,keyIds}); toast('顺序已保存'); }
 function renderRecent(){
   const wrap=$('recent'); wrap.innerHTML='';
   const rows=state.recent.filter(r=>filter==='all'||(filter==='ok'?r.ok:!r.ok));
@@ -90,4 +97,4 @@ $('updateBtn').onclick=async()=>{ $('updateBtn').disabled=true; $('updateBtn').t
 function applyTheme(t){ document.body.classList.toggle('dark',t==='dark'); $('themeBtn').textContent=t==='dark'?'浅色':'深色'; try{localStorage.setItem('gateway-theme',t);}catch(e){} }
 $('themeBtn').onclick=()=>applyTheme(document.body.classList.contains('dark')?'light':'dark');
 try{ applyTheme(localStorage.getItem('gateway-theme')||'light'); }catch(e){}
-load(); setInterval(load,10000); checkUpdate(); setInterval(checkUpdate,3600000);
+load(); setInterval(load,10000); checkUpdate(); setInterval(checkUpdate,300000);
