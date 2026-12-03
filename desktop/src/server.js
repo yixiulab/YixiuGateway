@@ -263,7 +263,7 @@ function keyStatus(k, stats) {
 }
 function quotaFor(p, stats) {
   const s = stats.byProvider[p.id] || { calls: 0, monthCalls: 0, neurons: 0 };
-  if (p.id === 'cloudflare') return { label: '今日 Neurons 估算', used: Math.round(s.neurons || 0), total: 10000, unit: 'Neurons', percent: Math.min(100, Math.round((s.neurons || 0) / 100)) };
+  if (p.id.startsWith('cloudflare')) { const used = Math.round(s.neurons || 0); return { label: '今日 Neurons 估算', used, total: 10000, remaining: Math.max(0, 10000 - used), unit: 'Neurons', percent: Math.min(100, Math.round(used / 100)) }; }
   if (p.id === 'cohere') return { label: '本月调用', used: s.monthCalls || 0, total: 1000, unit: '次', percent: Math.min(100, Math.round((s.monthCalls || 0) / 10)) };
   if (p.id === 'nvidia') return { label: '速率上限约 40 次/分钟', used: s.calls || 0, total: null, unit: '今日调用', percent: null };
   return { label: '今日调用', used: s.calls || 0, total: null, unit: '次', percent: null };
@@ -275,12 +275,15 @@ function publicState() {
     quota: quotaFor(p, stats), today: stats.byProvider[p.id] || { calls: 0, ok: 0, fail: 0, tokens: 0 },
     keys: p.keys.map(k => ({ id: k.id, label: k.label, masked: maskKey(k.value), hasKey: !!k.value, enabled: k.enabled !== false, priority: k.priority || 1, source: k.source || 'manual', status: keyStatus(k, stats), today: stats.byKey[k.id] || { calls: 0, ok: 0, fail: 0, tokens: 0 }, lastCheckedAt: (k.state || {}).lastCheckedAt || '', lastError: (k.state || {}).lastError || '' }))
   }));
-  const recent = stats.usage.slice(-30).reverse().map(e => ({ ts: e.ts, provider: e.provider, model: e.model, keyId: e.keyId, status: e.status, ok: !!e.ok, latencyMs: e.latencyMs || null, tokens: (e.promptTokens || 0) + (e.completionTokens || 0) }));
+  const cfProviders = providers.filter(p => p.id.startsWith('cloudflare'));
+  const cfUsed = cfProviders.reduce((a, p) => a + (p.quota.used || 0), 0);
+  const quotaSummary = { cloudflare: { accounts: cfProviders.length, used: cfUsed, total: cfProviders.length * 10000, remaining: Math.max(0, cfProviders.length * 10000 - cfUsed) } };
+  const recent = stats.usage.slice(-50).reverse().map(e => ({ ts: e.ts, provider: e.provider, model: e.model, keyId: e.keyId, status: e.status, ok: !!e.ok, latencyMs: e.latencyMs || null, promptTokens: e.promptTokens || 0, completionTokens: e.completionTokens || 0, tokens: (e.promptTokens || 0) + (e.completionTokens || 0), error: e.error || '' }));
   return {
     ok: true, version: 4, startedAt: server && server.startedAt, port: cfg.port, routingMode: cfg.routingMode,
     externalAccess: !!cfg.externalAccess, hasGatewayToken: !!cfg.gatewayToken, gatewayToken: cfg.gatewayToken || '', sheetUrl: cfg.sheetUrl || '', sheetAutoSync: !!cfg.sheetAutoSync,
     totals: { todayCalls: stats.totalToday, todayOk: stats.okToday, todayTokens: stats.tokensToday, avgLatency: stats.avgLatency, successRate: stats.totalToday ? Math.round(stats.okToday * 100 / stats.totalToday) : 100 },
-    providers, routes: cfg.routes, recent,
+    providers, routes: cfg.routes, recent, quotaSummary,
     tunnel: { status: tunnel.status, url: tunnel.url, startedAt: tunnel.startedAt, error: tunnel.error }
   };
 }
@@ -303,6 +306,7 @@ async function fetchProviderModels(providerId) {
       ids = arr.map(x => typeof x === 'string' ? x : (x.id || x.name || '')).filter(Boolean);
     } catch {}
   }
+  const fetched = ids.length > 0;
   if (!ids.length) ids = ((KNOWN[p.id] || {}).models || p.models || []).slice();
   const RECOMMENDED = {
     nvidia: ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'google/gemma-3-4b-it'],
@@ -311,8 +315,8 @@ async function fetchProviderModels(providerId) {
     gemini: ['gemini-3.1-flash-lite'],
     openrouter: ['openrouter/free']
   };
-  const rec = RECOMMENDED[p.id] || [];
-  let uniq = rec.filter(id => !ids.length || ids.includes(id));
+  const rec = RECOMMENDED[p.id] || (p.id.startsWith('cloudflare') ? RECOMMENDED.cloudflare : []);
+  let uniq = rec.filter(id => !fetched || ids.includes(id));
   for (const id of (p.models || [])) if (!uniq.includes(id)) uniq.push(id);
   if (!uniq.length) uniq = ids.slice(0, 5);
   return uniq.slice(0, 6).map(id => ({ id, tier: tierOf(id), selected: (p.models || []).includes(id) }));
@@ -384,7 +388,7 @@ async function handleChat(req, res, body) {
       if (upstreamBody.reasoning_effort) {
         const eff = String(upstreamBody.reasoning_effort).toLowerCase();
         if (['off', 'none', 'minimal'].includes(eff)) delete upstreamBody.reasoning_effort;
-        else if (c.provider.id === 'nvidia' && ['low', 'medium'].includes(eff)) upstreamBody.reasoning_effort = 'high';
+        else if (c.provider.id === 'nvidia') delete upstreamBody.reasoning_effort;
       }
       let r = await fetchJson(upstreamUrl(c.provider.baseUrl, '/chat/completions'), { method: 'POST', headers: { Authorization: 'Bearer ' + c.key.value }, body: upstreamBody, timeout: 180000 });
       const emptyLength = resp => { try { const ch = resp.json && resp.json.choices && resp.json.choices[0]; const content = ch && ch.message && ch.message.content; return ch && ch.finish_reason === 'length' && !String(content || '').trim(); } catch { return false; } };
@@ -401,14 +405,14 @@ async function handleChat(req, res, body) {
       c.key.state = c.key.state || {}; c.key.state.lastStatus = r.status; c.key.state.lastCheckedAt = nowIso(); c.key.state.lastError = ok ? '' : ('HTTP ' + r.status);
       if (r.status === 429) c.key.state.cooldownUntil = new Date(Date.now() + 30 * 60 * 1000).toISOString();
       saveConfig();
-      logUsage({ ts: nowIso(), provider: c.provider.id, model: c.model, keyId: c.key.id, status: r.status, ok, latencyMs, promptTokens: (r.json && r.json.usage && r.json.usage.prompt_tokens) || 0, completionTokens: (r.json && r.json.usage && r.json.usage.completion_tokens) || 0 });
+      logUsage({ ts: nowIso(), provider: c.provider.id, model: c.model, keyId: c.key.id, status: r.status, ok, latencyMs, promptTokens: (r.json && r.json.usage && r.json.usage.prompt_tokens) || 0, completionTokens: (r.json && r.json.usage && r.json.usage.completion_tokens) || 0, error: ok ? '' : ('HTTP ' + r.status) });
       if (ok) { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' }); res.end(r.text); return; }
       last = r;
       if (![401, 403, 404, 408, 409, 429, 500, 502, 503, 504].includes(r.status)) break;
     } catch (e) {
       const latencyMs = Date.now() - started;
       c.key.state = c.key.state || {}; c.key.state.lastStatus = 0; c.key.state.lastCheckedAt = nowIso(); c.key.state.lastError = e.message; saveConfig();
-      logUsage({ ts: nowIso(), provider: c.provider.id, model: c.model, keyId: c.key.id, status: 0, ok: false, latencyMs, promptTokens: 0, completionTokens: 0 });
+      logUsage({ ts: nowIso(), provider: c.provider.id, model: c.model, keyId: c.key.id, status: 0, ok: false, latencyMs, promptTokens: 0, completionTokens: 0, error: e.message });
       last = { status: 502, text: JSON.stringify({ error: { message: e.message } }) };
     }
   }
@@ -474,7 +478,7 @@ function start(options = {}) {
     if (req.method === 'OPTIONS') { sendJson(res, 200, { ok: true }); return; }
     try {
       if (u.pathname === '/health') { sendJson(res, 200, { ok: true }); return; }
-      const localOnly = ['/api/state', '/api/keys', '/api/keys/test', '/api/routing', '/api/sheet/import', '/api/token/reset', '/api/tunnel/start', '/api/tunnel/stop', '/api/tunnel/reset', '/api/settings', '/api/update/check', '/api/update/apply', '/api/keys/reorder', '/api/providers/reorder'].includes(u.pathname);
+      const localOnly = ['/api/state', '/api/keys', '/api/keys/test', '/api/routing', '/api/sheet/import', '/api/token/reset', '/api/token/set', '/api/tunnel/start', '/api/tunnel/stop', '/api/tunnel/reset', '/api/settings', '/api/update/check', '/api/update/apply', '/api/keys/reorder', '/api/providers/reorder'].includes(u.pathname);
       if (localOnly && isExternal(req) && !cfg.allowRemoteSettings) { sendJson(res, 403, { error: { message: 'settings are local only' } }); return; }
       if (u.pathname === '/api/state') { sendJson(res, 200, publicState()); return; }
       if (u.pathname === '/v1/models') { if (!authorized(req)) { sendJson(res, 401, { error: { message: 'unauthorized' } }); return; } const data = [{ id: 'group/free-eco', object: 'model', owned_by: 'yixiu-gateway' }]; for (const c of candidates()) data.push({ id: c.provider.id + '/' + c.model, object: 'model', owned_by: c.provider.id }); sendJson(res, 200, { object: 'list', data }); return; }
@@ -499,6 +503,7 @@ function start(options = {}) {
       if (u.pathname === '/api/routing' && req.method === 'POST') { const b = await readBody(req); if (['sequential', 'balanced'].includes(b.mode)) cfg.routingMode = b.mode; if (Array.isArray(b.routes)) cfg.routes = b.routes; saveConfig(); sendJson(res, 200, { ok: true }); return; }
       if (u.pathname === '/api/sheet/import' && req.method === 'POST') { const b = await readBody(req); const r = await importSheet(b.url || cfg.sheetUrl); sendJson(res, 200, Object.assign({ ok: true }, r)); return; }
       if (u.pathname === '/api/token/reset' && req.method === 'POST') { cfg.gatewayToken = crypto.randomBytes(24).toString('hex'); cfg.externalAccess = true; saveConfig(); fs.writeFileSync(path.join(dataDir, 'token.txt'), cfg.gatewayToken); sendJson(res, 200, { ok: true, token: cfg.gatewayToken }); return; }
+      if (u.pathname === '/api/token/set' && req.method === 'POST') { const b = await readBody(req); const t = String(b.token || '').trim(); cfg.gatewayToken = t || crypto.randomBytes(24).toString('hex'); cfg.externalAccess = true; saveConfig(); fs.writeFileSync(path.join(dataDir, 'token.txt'), cfg.gatewayToken); sendJson(res, 200, { ok: true, token: cfg.gatewayToken }); return; }
       if (u.pathname === '/api/update/check' && req.method === 'GET') { try { sendJson(res, 200, await checkUpdate()); } catch (e) { sendJson(res, 200, { current: appVersion, hasUpdate: false, error: e.message }); } return; }
       if (u.pathname === '/api/update/apply' && req.method === 'POST') { try { sendJson(res, 200, await applyUpdate()); } catch (e) { sendJson(res, 500, { error: { message: e.message } }); } return; }
       if (u.pathname === '/api/settings' && req.method === 'POST') { const b = await readBody(req); if (b.gatewayToken) cfg.gatewayToken = b.gatewayToken; if (typeof b.externalAccess === 'boolean') cfg.externalAccess = b.externalAccess; if (typeof b.sheetAutoSync === 'boolean') cfg.sheetAutoSync = b.sheetAutoSync; saveConfig(); sendJson(res, 200, { ok: true }); return; }
