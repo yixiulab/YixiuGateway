@@ -25,6 +25,8 @@ if [ ! -f "$DEST/config.json" ]; then
   "port": $PORT,
   "gatewayToken": "$TOKEN",
   "requireToken": true,
+  "externalAccess": false,
+  "allowRemoteSettings": false,
   "timeoutSec": 120,
   "redact": true,
   "logFile": "usage.jsonl",
@@ -72,4 +74,4 @@ echo "安装完成。网关只监听本机 127.0.0.1:$PORT（外网进不来，�
 echo "下一步："
 echo "1. 在服务器本机或经 SSH 隧道打开 http://127.0.0.1:$PORT/settings 粘贴三家 API Key 并保存。"
 echo "2. 软件接口地址填 http://127.0.0.1:$PORT/v1，API Key 填上面生成的网关令牌，模型填 group/free-eco。"
-echo "3. 想从外网用：用 Nginx 反向代理到 127.0.0.1:$PORT 并配 HTTPS，教程见 docs/TUTORIAL.md。"
+echo "3. 想从外网用：推荐 Cloudflare Tunnel 指向 http://127.0.0.1:$PORT，并在设置页打开外网访问；教程见 docs/TUTORIAL.md。"
