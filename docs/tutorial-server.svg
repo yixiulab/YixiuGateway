@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360">
+<rect width="1200" height="360" fill="#0B1A2E"/>
+<text x="40" y="52" font-size="30" font-weight="bold" fill="#EAF2F8" font-family="sans-serif">服务器版：三步装好（Linux VPS）</text>
+<g font-family="sans-serif" font-size="18">
+<g><rect x="40" y="90" width="330" height="170" rx="14" fill="#12293F" stroke="#06B6D4" stroke-width="2"/><text x="65" y="130" fill="#06B6D4" font-weight="bold">第 1 步：一键安装</text><text x="65" y="165" fill="#EAF2F8">把文件传到服务器</text><text x="65" y="192" fill="#EAF2F8">运行 bash</text><text x="65" y="219" fill="#EAF2F8">install-server.sh</text></g>
+<text x="385" y="180" fill="#06B6D4" font-size="28">→</text>
+<g><rect x="425" y="90" width="330" height="170" rx="14" fill="#12293F" stroke="#06B6D4" stroke-width="2"/><text x="450" y="130" fill="#06B6D4" font-weight="bold">第 2 步：填 Key</text><text x="450" y="165" fill="#EAF2F8">打开设置页粘贴 Key</text><text x="450" y="192" fill="#EAF2F8">保存脚本打印的</text><text x="450" y="219" fill="#EAF2F8">网关令牌</text></g>
+<text x="770" y="180" fill="#06B6D4" font-size="28">→</text>
+<g><rect x="810" y="90" width="330" height="170" rx="14" fill="#12293F" stroke="#34D399" stroke-width="2"/><text x="835" y="130" fill="#34D399" font-weight="bold">第 3 步：软件里填三行</text><text x="835" y="165" fill="#EAF2F8">地址 http://服务器:3427/v1</text><text x="835" y="192" fill="#EAF2F8">API Key 填网关令牌</text><text x="835" y="219" fill="#EAF2F8">模型 group/free-eco</text></g>
+<text x="40" y="315" fill="#F59E0B" font-size="16">服务器版务必带令牌使用；外网访问请配 HTTPS 反向代理，见教程。</text>
+</g>
+</svg>
