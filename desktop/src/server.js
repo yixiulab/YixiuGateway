@@ -448,7 +448,10 @@ async function startTunnel() {
   cfg.externalAccess = true; saveConfig();
   const logPath = path.join(dataDir, 'quick-tunnel.log');
   const out = fs.openSync(logPath, 'a');
-  const proc = spawn(exe, ['tunnel', '--url', 'http://127.0.0.1:' + cfg.port, '--logfile', logPath, '--loglevel', 'info'], { cwd: dataDir, windowsHide: true, stdio: ['ignore', out, out] });
+  const named = cfg.tunnelMode === 'named' && cfg.tunnelToken && cfg.tunnelHostname;
+  const args = named ? ['tunnel', 'run', '--token', cfg.tunnelToken, '--logfile', logPath, '--loglevel', 'info'] : ['tunnel', '--url', 'http://127.0.0.1:' + cfg.port, '--logfile', logPath, '--loglevel', 'info'];
+  const proc = spawn(exe, args, { cwd: dataDir, windowsHide: true, stdio: ['ignore', out, out] });
+  if (named) setTimeout(() => { if (tunnel.proc === proc) { tunnel.url = 'https://' + cfg.tunnelHostname; tunnel.status = 'running'; } }, 2500);
   tunnel = { proc, url: '', status: 'starting', startedAt: nowIso(), error: '' };
   proc.on('error', e => { if (tunnel.proc === proc) tunnel = { proc: null, url: '', status: 'error', startedAt: null, error: '隧道组件启动失败：' + e.message }; });
   proc.on('exit', () => { if (tunnel.proc === proc) { let err = ''; try { const tail = fs.readFileSync(logPath, 'utf8').slice(-3000); if (/429|provisioning failed/i.test(tail)) err = 'Cloudflare 临时隧道新建被限流（429），稍后再试'; else if (/failed|error/i.test(tail)) err = '隧道进程已退出，请稍后重试'; } catch {} tunnel = { proc: null, url: '', status: err ? 'error' : 'stopped', startedAt: null, error: err }; } });
@@ -500,12 +503,13 @@ function start(options = {}) {
       if (u.pathname === '/api/update/apply' && req.method === 'POST') { try { sendJson(res, 200, await applyUpdate()); } catch (e) { sendJson(res, 500, { error: { message: e.message } }); } return; }
       if (u.pathname === '/api/settings' && req.method === 'POST') { const b = await readBody(req); if (b.gatewayToken) cfg.gatewayToken = b.gatewayToken; if (typeof b.externalAccess === 'boolean') cfg.externalAccess = b.externalAccess; if (typeof b.sheetAutoSync === 'boolean') cfg.sheetAutoSync = b.sheetAutoSync; saveConfig(); sendJson(res, 200, { ok: true }); return; }
       if (u.pathname === '/api/tunnel/start' && req.method === 'POST') { await startTunnel(); sendJson(res, 200, { ok: true, tunnel: { status: tunnel.status, url: tunnel.url, error: tunnel.error } }); return; }
+      if (u.pathname === '/api/tunnel/named' && req.method === 'POST') { const b = await readBody(req); if (b.hostname) cfg.tunnelHostname = String(b.hostname).replace(/^https?:\/\//, '').replace(/\/$/, ''); if (b.token) cfg.tunnelToken = String(b.token).trim(); cfg.tunnelMode = 'named'; cfg.tunnelAutoStart = true; saveConfig(); stopTunnel(); await startTunnel(); sendJson(res, 200, { ok: true, tunnel: { status: tunnel.status, url: tunnel.url, error: tunnel.error } }); return; }
       if (u.pathname === '/api/tunnel/stop' && req.method === 'POST') { stopTunnel(); sendJson(res, 200, { ok: true }); return; }
       if (u.pathname === '/api/tunnel/reset' && req.method === 'POST') { await resetTunnel(); sendJson(res, 200, { ok: true, tunnel: { status: tunnel.status, url: tunnel.url, error: tunnel.error } }); return; }
       sendJson(res, 404, { error: { message: 'not found' } });
     } catch (e) { sendJson(res, 500, { error: { message: e.message } }); }
   });
   server.startedAt = nowIso();
-  return new Promise((resolve, reject) => { server.once('error', reject); server.listen(cfg.port, cfg.host || '127.0.0.1', () => resolve(server)); });
+  return new Promise((resolve, reject) => { server.once('error', reject); server.listen(cfg.port, cfg.host || '127.0.0.1', () => { if (cfg.tunnelMode === 'named' && cfg.tunnelAutoStart && cfg.tunnelToken) startTunnel().catch(() => {}); resolve(server); }); });
 }
 module.exports = { start, publicState };
