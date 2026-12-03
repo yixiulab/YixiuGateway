@@ -1,0 +1,1 @@
+{"action":{"default_popup":"popup.html","default_title":"YixiuGateway 注册助手"},"description":"打开 NVIDIA、Cohere、Cloudflare 官方注册与取 key 页面，并给出步骤清单。不读取密码与 key。","manifest_version":3,"name":"YixiuGateway 注册助手","permissions":["tabs"],"version":"1.0.0"}
