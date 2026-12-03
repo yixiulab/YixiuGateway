@@ -87,13 +87,15 @@ function renderProviders(){
 function renderGlobalModels(){
   const wrap=$('globalModels'); if(!wrap||wrap.dataset.done) return; wrap.dataset.done='1';
   const families=[{key:'nvidia',label:'NVIDIA',match:p=>p.id==='nvidia'},{key:'cohere',label:'Cohere',match:p=>p.id==='cohere'},{key:'cloudflare',label:'Cloudflare（全部账号）',match:p=>p.id.startsWith('cloudflare')}];
-  wrap.innerHTML='<strong>全局模型选择</strong><div class="muted">按类别勾选，一次应用到该类别全部账号。</div>';
+  wrap.innerHTML='<strong style="font-size:17px">全局模型选择</strong><div class="muted">按类别勾选，一次应用到该类别全部账号。</div>';
   for(const f of families){
     const members=state.providers.filter(f.match); if(!members.length) continue;
-    const div=document.createElement('div'); div.style.marginTop='8px';
-    div.innerHTML=`<strong>${esc(f.label)}</strong> <button class="btn soft small">拉取模型</button><div class="famPanel"></div>`;
+    const div=document.createElement('div'); div.className='famCard';
+    div.innerHTML=`<div class="famHead"><strong>${esc(f.label)}</strong><span class="muted">${esc(members[0].models.join(' · '))}</span><span><button class="btn soft small famFetch">拉取模型</button> <button class="btn ghost small famToggle">展开</button></span></div><div class="famPanel" style="display:none"></div>`;
     const panel=div.querySelector('.famPanel');
-    div.querySelector('button').addEventListener('click', async ()=>{ panel.innerHTML='<div class="muted">正在拉取…</div>'; try{ const r=await api('/api/models/fetch',{providerId:members[0].id}); panel.innerHTML=r.models.map(m=>`<label class="modelItem"><input type="checkbox" value="${esc(m.id)}" ${m.selected?'checked':''}> <span>${esc(m.id)}</span> <span class="pill gray">${esc(m.tier.label)}</span></label>`).join('')+'<div style="margin-top:6px"><button class="btn small famSave">保存到全部账号</button></div>'; panel.querySelector('.famSave').addEventListener('click', async ()=>{ const models=[...panel.querySelectorAll('input:checked')].map(x=>x.value); for(const p of members){ await api('/api/models/apply',{providerId:p.id,models}); } toast(f.label+' 模型已保存'); delete wrap.dataset.done; load(); }); }catch(e){ panel.innerHTML='<div class="muted">'+esc(e.message)+'</div>'; } });
+    const toggle=div.querySelector('.famToggle');
+    toggle.addEventListener('click', ()=>{ const open=panel.style.display!=='none'; panel.style.display=open?'none':'block'; toggle.textContent=open?'展开':'收起'; });
+    div.querySelector('.famFetch').addEventListener('click', async ()=>{ panel.style.display='block'; toggle.textContent='收起'; panel.innerHTML='<div class="muted">正在拉取…</div>'; try{ const r=await api('/api/models/fetch',{providerId:members[0].id}); panel.innerHTML=r.models.map(m=>`<label class="modelItem"><input type="checkbox" value="${esc(m.id)}" ${m.selected?'checked':''}><span class="modelName">${esc(m.id)}</span><span class="pill gray">${esc(m.tier.label)}</span></label>`).join('')+'<div style="margin-top:10px"><button class="btn primary famSave">保存到全部账号</button></div>'; panel.querySelector('.famSave').addEventListener('click', async ()=>{ const models=[...panel.querySelectorAll('input:checked')].map(x=>x.value); if(!models.length){ toast('至少选一个模型'); return; } for(const p of members){ await api('/api/models/apply',{providerId:p.id,models}); } toast(f.label+' 模型已保存'); delete wrap.dataset.done; load(); }); }catch(e){ panel.innerHTML='<div class="muted">'+esc(e.message)+'</div>'; } });
     wrap.appendChild(div);
   }
 }
@@ -116,7 +118,7 @@ $('topTunnel').onclick=()=>document.getElementById('tunnel').scrollIntoView({beh
 $('addFocus').onclick=()=>$('newKey').focus();
 $('refreshBtn').onclick=load;
 document.querySelectorAll('.modeBtn').forEach(b=>b.onclick=async()=>{ await api('/api/routing',{mode:b.dataset.mode}); toast(b.dataset.mode==='balanced'?'已切换均衡模式':'已切换顺序模式'); load(); });
-document.querySelectorAll('.globalPreset').forEach(b=>b.onclick=async()=>{ if(!state) return; b.disabled=true; let done=0; for(const p of state.providers){ try{ await api('/api/models/preset',{providerId:p.id,preset:b.dataset.preset}); done++; }catch(e){} } b.disabled=false; toast('全局预设已应用到 '+done+' 个供应商'); load(); });
+
 document.querySelectorAll('.filterBtn').forEach(b=>b.onclick=()=>{ filter=b.dataset.filter; document.querySelectorAll('.filterBtn').forEach(x=>x.classList.toggle('active',x===b)); renderRecent(); });
 document.querySelectorAll('.copy').forEach(b=>b.onclick=()=>copyText($(b.dataset.copy).textContent));
 $('copyModel').onclick=()=>copyText('group/free-eco');
