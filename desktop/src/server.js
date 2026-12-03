@@ -325,25 +325,38 @@ function cloudflaredPath() {
   const candidates = [path.join(dataDir, 'cloudflared.exe'), path.join(dataDir, 'cloudflared'), 'C:\\MuseTest\\yixiu-gateway\\cloudflared.exe'];
   return candidates.find(p => fs.existsSync(p)) || candidates[0];
 }
+function fetchBinary(url, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url); const lib = u.protocol === 'http:' ? http : https;
+    const req = lib.get(u, { headers: { 'User-Agent': 'YixiuGatewayDesktop' }, timeout: 120000 }, res => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects < 8) { res.resume(); resolve(fetchBinary(new URL(res.headers.location, u).toString(), redirects + 1)); return; }
+      const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => resolve({ status: res.statusCode, buffer: Buffer.concat(chunks) }));
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout'))); req.on('error', reject);
+  });
+}
 async function ensureCloudflared() {
   const p = cloudflaredPath(); if (fs.existsSync(p)) return p;
   const rel = await fetchJson('https://api.github.com/repos/cloudflare/cloudflared/releases/latest', { headers: { 'User-Agent': 'YixiuGatewayDesktop' } });
   const asset = rel.json && rel.json.assets && rel.json.assets.find(a => a.name === 'cloudflared-windows-amd64.exe');
   if (!asset) throw new Error('找不到 cloudflared 下载文件');
-  const got = await fetchText(asset.browser_download_url);
-  throw new Error('自动下载未完成，请把 cloudflared.exe 放到软件数据目录');
+  const got = await fetchBinary(asset.browser_download_url);
+  if (got.status !== 200 || got.buffer.length < 1000000) throw new Error('cloudflared 下载失败，请检查网络后重试');
+  const tmp = p + '.tmp'; fs.writeFileSync(tmp, got.buffer); fs.renameSync(tmp, p);
+  return p;
 }
-function startTunnel() {
+async function startTunnel() {
   if (tunnel.proc) return tunnel;
-  const exe = cloudflaredPath();
-  if (!fs.existsSync(exe)) { tunnel = { proc: null, url: '', status: 'error', startedAt: null, error: '缺少 cloudflared.exe' }; return tunnel; }
+  tunnel = { proc: null, url: '', status: 'starting', startedAt: nowIso(), error: '' };
+  let exe;
+  try { exe = await ensureCloudflared(); } catch (e) { tunnel = { proc: null, url: '', status: 'error', startedAt: null, error: e.message }; return tunnel; }
   if (!cfg.gatewayToken) { cfg.gatewayToken = crypto.randomBytes(24).toString('hex'); }
   cfg.externalAccess = true; saveConfig();
   const logPath = path.join(dataDir, 'quick-tunnel.log');
   const out = fs.openSync(logPath, 'a');
   const proc = spawn(exe, ['tunnel', '--url', 'http://127.0.0.1:' + cfg.port, '--logfile', logPath, '--loglevel', 'info'], { cwd: dataDir, windowsHide: true, stdio: ['ignore', out, out] });
   tunnel = { proc, url: '', status: 'starting', startedAt: nowIso(), error: '' };
-  proc.on('exit', () => { if (tunnel.proc === proc) tunnel = { proc: null, url: '', status: 'stopped', startedAt: null, error: '' }; });
+  proc.on('exit', () => { if (tunnel.proc === proc) { let err = ''; try { const tail = fs.readFileSync(logPath, 'utf8').slice(-3000); if (/429|provisioning failed/i.test(tail)) err = 'Cloudflare 临时隧道新建被限流（429），稍后再试'; else if (/failed|error/i.test(tail)) err = '隧道进程已退出，请稍后重试'; } catch {} tunnel = { proc: null, url: '', status: err ? 'error' : 'stopped', startedAt: null, error: err }; } });
   const timer = setInterval(() => {
     try { const text = fs.readFileSync(logPath, 'utf8'); const m = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/); if (m) { tunnel.url = m[0]; tunnel.status = 'running'; clearInterval(timer); } } catch {}
   }, 1000);
@@ -351,7 +364,7 @@ function startTunnel() {
   return tunnel;
 }
 function stopTunnel() { if (tunnel.proc) { try { tunnel.proc.kill(); } catch {} } tunnel = { proc: null, url: '', status: 'stopped', startedAt: null, error: '' }; return tunnel; }
-function resetTunnel() { stopTunnel(); return startTunnel(); }
+async function resetTunnel() { stopTunnel(); return startTunnel(); }
 
 function start(options = {}) {
   dataDir = options.dataDir || process.env.YIXIU_DATA_DIR || path.join(__dirname, '..', 'data');
@@ -381,9 +394,9 @@ function start(options = {}) {
       if (u.pathname === '/api/sheet/import' && req.method === 'POST') { const b = await readBody(req); const r = await importSheet(b.url || cfg.sheetUrl); sendJson(res, 200, Object.assign({ ok: true }, r)); return; }
       if (u.pathname === '/api/token/reset' && req.method === 'POST') { cfg.gatewayToken = crypto.randomBytes(24).toString('hex'); cfg.externalAccess = true; saveConfig(); fs.writeFileSync(path.join(dataDir, 'token.txt'), cfg.gatewayToken); sendJson(res, 200, { ok: true, token: cfg.gatewayToken }); return; }
       if (u.pathname === '/api/settings' && req.method === 'POST') { const b = await readBody(req); if (b.gatewayToken) cfg.gatewayToken = b.gatewayToken; if (typeof b.externalAccess === 'boolean') cfg.externalAccess = b.externalAccess; if (typeof b.sheetAutoSync === 'boolean') cfg.sheetAutoSync = b.sheetAutoSync; saveConfig(); sendJson(res, 200, { ok: true }); return; }
-      if (u.pathname === '/api/tunnel/start' && req.method === 'POST') { startTunnel(); sendJson(res, 200, { ok: true, tunnel: { status: tunnel.status, url: tunnel.url, error: tunnel.error } }); return; }
+      if (u.pathname === '/api/tunnel/start' && req.method === 'POST') { await startTunnel(); sendJson(res, 200, { ok: true, tunnel: { status: tunnel.status, url: tunnel.url, error: tunnel.error } }); return; }
       if (u.pathname === '/api/tunnel/stop' && req.method === 'POST') { stopTunnel(); sendJson(res, 200, { ok: true }); return; }
-      if (u.pathname === '/api/tunnel/reset' && req.method === 'POST') { resetTunnel(); sendJson(res, 200, { ok: true, tunnel: { status: tunnel.status, url: tunnel.url, error: tunnel.error } }); return; }
+      if (u.pathname === '/api/tunnel/reset' && req.method === 'POST') { await resetTunnel(); sendJson(res, 200, { ok: true, tunnel: { status: tunnel.status, url: tunnel.url, error: tunnel.error } }); return; }
       sendJson(res, 404, { error: { message: 'not found' } });
     } catch (e) { sendJson(res, 500, { error: { message: e.message } }); }
   });
