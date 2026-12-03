@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; width: 340px; margin: 0; padding: 14px; background: #0B1A2E; color: #EAF2F8; }
+  h1 { font-size: 16px; margin: 0 0 6px; }
+  p { font-size: 12px; color: #9FB3C8; margin: 0 0 12px; line-height: 1.6; }
+  button { display: block; width: 100%; margin: 0 0 8px; padding: 10px; border: 1px solid #1E3A55; border-radius: 9px; background: #12293F; color: #EAF2F8; font-size: 14px; cursor: pointer; text-align: left; }
+  button:hover { border-color: #06B6D4; }
+  button b { color: #06B6D4; }
+  .steps { font-size: 12px; color: #9FB3C8; line-height: 1.7; margin-top: 10px; }
+</style>
+</head>
+<body>
+  <h1>YixiuGateway 注册助手</h1>
+  <p>点按钮打开官方页面。用你 Chrome 里已登录的账号继续；登录确认、短信验证码、人机验证、复制 key 须本人完成。本插件不读取密码与 key。</p>
+  <button id="nvidia"><b>NVIDIA</b> · 打开取 key 页（先登录并完成手机验证）</button>
+  <button id="cohere"><b>Cohere</b> · 打开控制台（左侧 API Keys 复制 Trial key）</button>
+  <button id="cloudflare"><b>Cloudflare</b> · 打开控制台（AI → Workers AI 建 Token）</button>
+  <button id="all">三个页面一起打开</button>
+  <div class="steps">
+    顺序建议：NVIDIA → Cohere → Cloudflare。<br>
+    取到 key 后填进网关 config.json，不要发到聊天或共享网盘。
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
