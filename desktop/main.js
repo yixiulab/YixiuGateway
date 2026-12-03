@@ -21,7 +21,19 @@ function getJson(url) {
 }
 async function createWindow() {
   const dir = dataDir();
-  await server.start({ dataDir: dir, port: 3427 });
+  await server.start({ dataDir: dir, port: 3427, appVersion: app.getVersion(), exePath: process.env.PORTABLE_EXECUTABLE_FILE || app.getPath('exe') });
+  setInterval(() => {
+    const flag = path.join(dir, 'update-ready.json');
+    if (!fs.existsSync(flag)) return;
+    try {
+      const u = JSON.parse(fs.readFileSync(flag, 'utf8'));
+      fs.rmSync(flag, { force: true });
+      const cmd = path.join(dir, 'apply-update.cmd');
+      fs.writeFileSync(cmd, `@echo off\r\ntimeout /t 2 /nobreak >nul\r\ncopy /y "${u.newExe}" "${u.exePath}" >nul\r\nstart "" "${u.exePath}"\r\n`);
+      require('child_process').spawn('cmd.exe', ['/c', cmd], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      app.quit();
+    } catch {}
+  }, 1500);
   if (process.argv.includes('--smoke-test')) {
     const health = await getJson('http://127.0.0.1:3427/health');
     const state = await getJson('http://127.0.0.1:3427/api/state');
