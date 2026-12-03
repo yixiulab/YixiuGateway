@@ -18,7 +18,7 @@ async function load(){
     let totalKeys=0, okKeys=0;
     for(const p of state.providers){ totalKeys+=p.keys.length; okKeys+=p.keys.filter(k=>k.status.code==='ok').length; }
     $('okKeys').textContent=okKeys; $('keySummary').textContent='共 '+totalKeys+' 个 Key'; $('sideKeys').textContent='Key '+totalKeys+' 个 · 可用 '+okKeys+' 个';
-    $('tunnelState').textContent=state.tunnel.status==='running'?'已生成':(state.tunnel.status==='starting'?'生成中':'未启动');
+    $('tunnelState').textContent=state.tunnel.status==='running'?'已生成':(state.tunnel.status==='starting'?'生成中':(state.tunnel.error||'未启动'));
     $('tunnelUrl').textContent=state.tunnel.url||'本地模式';
     $('externalUrl').textContent=state.tunnel.url? state.tunnel.url+'/v1':'尚未生成';
     $('externalAddr').textContent=state.tunnel.url? state.tunnel.url+'/v1':'尚未生成';
@@ -79,7 +79,7 @@ document.querySelectorAll('.copy').forEach(b=>b.onclick=()=>copyText($(b.dataset
 $('copyModel').onclick=()=>copyText('group/free-eco');
 $('addKeyBtn').onclick=async()=>{ const value=$('newKey').value.trim(); if(!value){ toast('请先粘贴 Key'); return; } await api('/api/keys',{providerId:$('newProvider').value,model:$('newModel').value.trim(),baseUrl:$('newBase').value.trim(),label:$('newLabel').value.trim(),value}); $('newKey').value=''; toast('Key 已保存'); load(); };
 $('sheetBtn').onclick=async()=>{ const url=$('sheetUrl').value.trim(); if(!url){ toast('请粘贴表格链接'); return; } $('sheetResult').textContent='正在读取表格...'; try{ const r=await api('/api/sheet/import',{url}); $('sheetResult').textContent=`完成：新增 ${r.imported} 个，更新 ${r.updated} 个，跳过 ${r.skipped} 行。`; toast('表格导入完成'); load(); }catch(e){ $('sheetResult').textContent=e.message; } };
-$('tunnelStart').onclick=async()=>{ await api('/api/tunnel/start',{}); toast('正在生成外网地址'); setTimeout(load,2500); };
+$('tunnelStart').onclick=async()=>{ toast('正在生成外网地址，首次会下载隧道组件'); const r=await api('/api/tunnel/start',{}); if(r.tunnel&&r.tunnel.error) toast(r.tunnel.error); setTimeout(load,2500); };
 $('tunnelReset').onclick=async()=>{ await api('/api/tunnel/reset',{}); toast('正在重置外网地址'); setTimeout(load,2500); };
 $('tunnelStop').onclick=async()=>{ await api('/api/tunnel/stop',{}); toast('外网地址已停止'); load(); };
 $('tokenReset').onclick=async()=>{ const r=await api('/api/token/reset',{}); $('tokenBox').textContent='新令牌已生成，请复制到软件 API Key：'+r.token; toast('令牌已重置'); load(); };
