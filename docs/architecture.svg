@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" font-family="'Noto Sans SC','Microsoft YaHei',sans-serif">
+  <rect width="1200" height="760" fill="#0B1A2E"/>
+  <text x="600" y="48" text-anchor="middle" font-size="30" font-weight="700" fill="#EAF2F8">YixiuGateway（易修网关）工作原理</text>
+  <text x="600" y="80" text-anchor="middle" font-size="16" fill="#9FB3C8">软件只连一个入口，网关按顺序挨家试，失败自动换下一家</text>
+
+  <rect x="60" y="150" width="220" height="120" rx="14" fill="#12293F" stroke="#06B6D4" stroke-width="2"/>
+  <text x="170" y="195" text-anchor="middle" font-size="20" font-weight="700" fill="#EAF2F8">你的软件</text>
+  <text x="170" y="225" text-anchor="middle" font-size="14" fill="#9FB3C8">模型填 group/free-eco</text>
+  <text x="170" y="248" text-anchor="middle" font-size="14" fill="#9FB3C8">发一条请求</text>
+
+  <rect x="380" y="130" width="300" height="300" rx="14" fill="#0E2238" stroke="#D4A017" stroke-width="2"/>
+  <text x="530" y="170" text-anchor="middle" font-size="22" font-weight="700" fill="#EAF2F8">YixiuGateway</text>
+  <text x="530" y="196" text-anchor="middle" font-size="14" fill="#9FB3C8">核心程序 gateway.js（一个文件）</text>
+  <rect x="405" y="215" width="250" height="44" rx="8" fill="#12293F" stroke="#1E3A55"/>
+  <text x="530" y="243" text-anchor="middle" font-size="15" fill="#EAF2F8">① 接请求 /v1/chat/completions</text>
+  <rect x="405" y="268" width="250" height="44" rx="8" fill="#12293F" stroke="#1E3A55"/>
+  <text x="530" y="296" text-anchor="middle" font-size="15" fill="#EAF2F8">② 脱敏：遮邮箱与疑似密钥</text>
+  <rect x="405" y="321" width="250" height="44" rx="8" fill="#12293F" stroke="#1E3A55"/>
+  <text x="530" y="349" text-anchor="middle" font-size="15" fill="#EAF2F8">③ 按顺序转发，失败换下一家</text>
+  <rect x="405" y="374" width="250" height="44" rx="8" fill="#12293F" stroke="#1E3A55"/>
+  <text x="530" y="402" text-anchor="middle" font-size="15" fill="#EAF2F8">④ 只记用量，不记对话内容</text>
+
+  <line x1="280" y1="210" x2="380" y2="210" stroke="#06B6D4" stroke-width="3" marker-end="url(#arr)"/>
+  <defs><marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#06B6D4"/></marker></defs>
+
+  <rect x="800" y="120" width="340" height="74" rx="12" fill="#12293F" stroke="#34D399" stroke-width="2"/>
+  <text x="970" y="150" text-anchor="middle" font-size="17" font-weight="700" fill="#EAF2F8">1 · NVIDIA Nemotron 3.5 Super VL</text>
+  <text x="970" y="176" text-anchor="middle" font-size="13" fill="#9FB3C8">主力 · 1M 上下文 · 约 40 次/分钟</text>
+
+  <rect x="800" y="214" width="340" height="74" rx="12" fill="#12293F" stroke="#1E3A55" stroke-width="2"/>
+  <text x="970" y="244" text-anchor="middle" font-size="17" font-weight="700" fill="#EAF2F8">2 · Cohere Command A</text>
+  <text x="970" y="270" text-anchor="middle" font-size="13" fill="#9FB3C8">第二顺位 · 试用 1,000 次/月</text>
+
+  <rect x="800" y="308" width="340" height="74" rx="12" fill="#12293F" stroke="#1E3A55" stroke-width="2"/>
+  <text x="970" y="338" text-anchor="middle" font-size="17" font-weight="700" fill="#EAF2F8">3 · Cloudflare Llama 4 Scout</text>
+  <text x="970" y="364" text-anchor="middle" font-size="13" fill="#9FB3C8">第三顺位 · 与 3B 共用每日额度</text>
+
+  <rect x="800" y="402" width="340" height="74" rx="12" fill="#12293F" stroke="#1E3A55" stroke-width="2"/>
+  <text x="970" y="432" text-anchor="middle" font-size="17" font-weight="700" fill="#EAF2F8">4 · Cloudflare Llama 3.2 3B</text>
+  <text x="970" y="458" text-anchor="middle" font-size="13" fill="#9FB3C8">兜底 · 最省额度</text>
+
+  <line x1="680" y1="160" x2="800" y2="157" stroke="#06B6D4" stroke-width="3" marker-end="url(#arr)"/>
+  <line x1="680" y1="250" x2="800" y2="251" stroke="#5A6E82" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+  <line x1="680" y1="340" x2="800" y2="345" stroke="#5A6E82" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+  <line x1="680" y1="420" x2="800" y2="439" stroke="#5A6E82" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+  <text x="740" y="140" text-anchor="middle" font-size="13" fill="#34D399">成功就返回</text>
+  <text x="740" y="300" text-anchor="middle" font-size="13" fill="#9FB3C8">429 / 报错 / 超时才往下</text>
+
+  <rect x="380" y="500" width="300" height="110" rx="14" fill="#12293F" stroke="#1E3A55" stroke-width="2"/>
+  <text x="530" y="540" text-anchor="middle" font-size="18" font-weight="700" fill="#EAF2F8">用量日志 usage.jsonl</text>
+  <text x="530" y="568" text-anchor="middle" font-size="14" fill="#9FB3C8">只记时间、供应商、状态、耗时、token</text>
+  <text x="530" y="590" text-anchor="middle" font-size="14" fill="#9FB3C8">不记提示词、不记答案、不记 key</text>
+
+  <rect x="60" y="500" width="220" height="110" rx="14" fill="#12293F" stroke="#1E3A55" stroke-width="2"/>
+  <text x="170" y="540" text-anchor="middle" font-size="18" font-weight="700" fill="#EAF2F8">仪表盘页面</text>
+  <text x="170" y="568" text-anchor="middle" font-size="14" fill="#9FB3C8">看顺序、次数、token、耗时</text>
+  <text x="170" y="590" text-anchor="middle" font-size="14" fill="#9FB3C8">浏览器打开网关地址即可</text>
+
+  <line x1="530" y1="430" x2="530" y2="500" stroke="#06B6D4" stroke-width="3" marker-end="url(#arr)"/>
+  <line x1="380" y1="555" x2="280" y2="555" stroke="#06B6D4" stroke-width="3" marker-end="url(#arr)"/>
+
+  <rect x="800" y="500" width="340" height="110" rx="14" fill="#12293F" stroke="#D4A017" stroke-width="2"/>
+  <text x="970" y="540" text-anchor="middle" font-size="18" font-weight="700" fill="#EAF2F8">配置 config.json</text>
+  <text x="970" y="568" text-anchor="middle" font-size="14" fill="#9FB3C8">三家 key 与路由顺序，只放自己电脑</text>
+  <text x="970" y="590" text-anchor="middle" font-size="14" fill="#9FB3C8">改顺序改这里，重启生效</text>
+  <line x1="800" y1="555" x2="680" y2="555" stroke="#D4A017" stroke-width="3" marker-end="url(#arr)"/>
+
+  <text x="600" y="680" text-anchor="middle" font-size="15" fill="#9FB3C8">全部免费档 · 不绑卡 · 网关无遥测、无自动更新 · 敏感内容不走免费档</text>
+  <text x="600" y="710" text-anchor="middle" font-size="13" fill="#5A6E82">YixiuGateway · github.com/yixiulab/YixiuGateway · MIT</text>
+</svg>
