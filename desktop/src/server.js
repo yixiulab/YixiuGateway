@@ -21,7 +21,8 @@ const KNOWN = {
   cohere: { name: 'Cohere', baseUrl: 'https://api.cohere.ai/compatibility/v1', models: ['command-a-03-2025'] },
   cloudflare: { name: 'Cloudflare', baseUrl: '', models: ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/meta/llama-3.2-3b-instruct'] },
   groq: { name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', models: [] },
-  openrouter: { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', models: ['openrouter/free'] }
+  openrouter: { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', models: ['openrouter/free'] },
+  gemini: { name: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', models: ['gemini-3.1-flash-lite'] }
 };
 
 let cfg = null;
@@ -277,7 +278,7 @@ function publicState() {
   const recent = stats.usage.slice(-30).reverse().map(e => ({ ts: e.ts, provider: e.provider, model: e.model, keyId: e.keyId, status: e.status, ok: !!e.ok, latencyMs: e.latencyMs || null, tokens: (e.promptTokens || 0) + (e.completionTokens || 0) }));
   return {
     ok: true, version: 4, startedAt: server && server.startedAt, port: cfg.port, routingMode: cfg.routingMode,
-    externalAccess: !!cfg.externalAccess, hasGatewayToken: !!cfg.gatewayToken, sheetUrl: cfg.sheetUrl || '', sheetAutoSync: !!cfg.sheetAutoSync,
+    externalAccess: !!cfg.externalAccess, hasGatewayToken: !!cfg.gatewayToken, gatewayToken: cfg.gatewayToken || '', sheetUrl: cfg.sheetUrl || '', sheetAutoSync: !!cfg.sheetAutoSync,
     totals: { todayCalls: stats.totalToday, todayOk: stats.okToday, todayTokens: stats.tokensToday, avgLatency: stats.avgLatency, successRate: stats.totalToday ? Math.round(stats.okToday * 100 / stats.totalToday) : 100 },
     providers, routes: cfg.routes, recent,
     tunnel: { status: tunnel.status, url: tunnel.url, startedAt: tunnel.startedAt, error: tunnel.error }
@@ -406,6 +407,7 @@ function start(options = {}) {
       if (u.pathname === '/api/keys' && req.method === 'POST') {
         const b = await readBody(req);
         if (b.action === 'delete') { const p = providerById(b.providerId); if (p) { p.keys = p.keys.filter(k => k.id !== b.keyId); p.keys.forEach((k, i) => k.priority = i + 1); if (!p.keys.length && (p.id === 'custom' || !['nvidia','cohere','cloudflare'].includes(p.id))) { cfg.providers = cfg.providers.filter(x => x.id !== p.id); cfg.routes = cfg.routes.filter(r => r.provider !== p.id); } } saveConfig(); sendJson(res, 200, { ok: true }); return; }
+        if (b.action === 'addProvider') { ensureProvider(b.providerId || b.provider || 'custom', b.baseUrl || '', b.model || ''); saveConfig(); sendJson(res, 200, { ok: true }); return; }
         if (b.action === 'deleteProvider') { cfg.providers = cfg.providers.filter(x => x.id !== b.providerId); cfg.routes = cfg.routes.filter(r => r.provider !== b.providerId); saveConfig(); sendJson(res, 200, { ok: true }); return; }
         if (b.action === 'toggle') { const k = keyById(b.providerId, b.keyId); if (k) k.enabled = !!b.enabled; saveConfig(); sendJson(res, 200, { ok: true }); return; }
         const p = ensureProvider(b.providerId || b.provider || 'custom', b.baseUrl || '', b.model || '');
