@@ -304,8 +304,18 @@ async function fetchProviderModels(providerId) {
     } catch {}
   }
   if (!ids.length) ids = ((KNOWN[p.id] || {}).models || p.models || []).slice();
-  const uniq = [...new Set([...(p.models || []), ...ids])];
-  return uniq.map(id => ({ id, tier: tierOf(id), selected: (p.models || []).includes(id) }));
+  const RECOMMENDED = {
+    nvidia: ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'google/gemma-3-4b-it'],
+    cohere: ['command-a-03-2025'],
+    cloudflare: ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/meta/llama-3.2-3b-instruct'],
+    gemini: ['gemini-3.1-flash-lite'],
+    openrouter: ['openrouter/free']
+  };
+  const rec = RECOMMENDED[p.id] || [];
+  let uniq = rec.filter(id => !ids.length || ids.includes(id));
+  for (const id of (p.models || [])) if (!uniq.includes(id)) uniq.push(id);
+  if (!uniq.length) uniq = ids.slice(0, 5);
+  return uniq.slice(0, 6).map(id => ({ id, tier: tierOf(id), selected: (p.models || []).includes(id) }));
 }
 function applyModels(providerId, models) {
   const p = providerById(providerId); if (!p) throw new Error('供应商不存在');
