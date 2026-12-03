@@ -10,7 +10,28 @@ const path = require('path');
 const crypto = require('crypto');
 
 const CONFIG_PATH = process.env.YIXIU_CONFIG || path.join(__dirname, 'config.json');
-const cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+const DEFAULT_CONFIG = {
+  host: '127.0.0.1', port: 3427, gatewayToken: '', requireToken: false,
+  timeoutSec: 120, redact: true, logFile: 'usage.jsonl',
+  providers: [
+    { id: 'nvidia', baseUrl: 'https://integrate.api.nvidia.com/v1', apiKey: '', models: ['nvidia/nemotron-3.5-super-vl-120b-a12b'] },
+    { id: 'cohere', baseUrl: 'https://api.cohere.ai/compatibility/v1', apiKey: '', models: ['command-a-03-2025'] },
+    { id: 'cloudflare', baseUrl: 'https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1', apiKey: '', models: ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/meta/llama-3.2-3b-instruct'] },
+  ],
+  groups: { 'free-eco': [
+    'nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b',
+    'cohere/command-a-03-2025',
+    'cloudflare/@cf/meta/llama-4-scout-17b-16e-instruct',
+    'cloudflare/@cf/meta/llama-3.2-3b-instruct',
+  ] },
+};
+let cfg;
+try { cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); }
+catch (_) {
+  cfg = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+  try { fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2)); } catch (_) {}
+  console.log('No config found: created a starter config.json. Open the dashboard and use Settings to paste your API keys.');
+}
 
 const HOST = cfg.host || '127.0.0.1';
 const PORT = cfg.port || 3427;
@@ -26,11 +47,16 @@ if (!isLocal && !TOKEN) {
 }
 
 const providers = new Map();
-for (const p of cfg.providers || []) {
-  const key = p.apiKeyEnv ? (process.env[p.apiKeyEnv] || '') : (p.apiKey || '');
-  providers.set(p.id, { id: p.id, baseUrl: String(p.baseUrl || '').replace(/\/+$/, ''), key });
+let groups = {};
+function reloadProviders() {
+  providers.clear();
+  for (const p of cfg.providers || []) {
+    const key = p.apiKeyEnv ? (process.env[p.apiKeyEnv] || '') : (p.apiKey || '');
+    providers.set(p.id, { id: p.id, baseUrl: String(p.baseUrl || '').replace(/\/+$/, ''), key });
+  }
+  groups = cfg.groups || {};
 }
-const groups = cfg.groups || {};
+reloadProviders();
 
 function logMeta(entry) {
   if (!LOG_FILE) return;
@@ -231,7 +257,7 @@ input{width:100%;padding:10px;border-radius:8px;border:1px solid #26303c;backgro
 button{width:100%;padding:10px;border:0;border-radius:8px;background:#3fb68b;color:#06281b;font-weight:600;cursor:pointer}
 </style></head><body>
 <div id="login" style="display:none"><h1>Yixiu<span>Gateway</span></h1><p class="sub">输入网关令牌查看用量</p><input id="tok" type="password" placeholder="gateway token"><button onclick="saveTok()">进入</button></div>
-<div id="app" style="display:none"><header><h1>Yixiu<span>Gateway</span></h1><div class="sub" id="updated"></div></header><main>
+<div id="app" style="display:none"><header><h1>Yixiu<span>Gateway</span></h1><div class="sub" id="updated"></div><div style="margin-top:10px"><a href="/settings" style="color:#3fb68b;font-size:14px">⚙ 设置 API Key 与调度顺序</a></div></header><main>
 <section><h3>调度顺序 · group/free-eco</h3><div class="order" id="order"></div></section>
 <section><h3>供应商与额度（估算）</h3><div class="cards" id="cards"></div></section>
 <section><h3>最近请求</h3><table><thead><tr><th>时间</th><th>实际服务</th><th>状态</th><th>耗时</th><th>Tokens</th></tr></thead><tbody id="recent"></tbody></table></section>
@@ -246,7 +272,8 @@ async function load(){
   document.getElementById('login').style.display='none'; document.getElementById('app').style.display='block';
   document.getElementById('updated').textContent = '更新于 ' + new Date().toLocaleTimeString() + ' · 额度为按用量估算，官方余量以各站控制台为准';
   document.getElementById('order').innerHTML = d.order.map((m,i)=>'<span class="chip"><b>'+(i+1)+'</b> '+m+'</span>').join('');
-  document.getElementById('cards').innerHTML = d.providers.map(p=>{
+  const noKey = d.providers.filter(p=>!p.hasKey);
+  document.getElementById('cards').innerHTML = (noKey.length ? '<div class="card" style="border-color:#d8a13a"><h2>还没设置 Key</h2><div class="lbl">点上面的「设置 API Key」，把三家网站拿到的 Key 粘贴保存，就能开始用了。</div></div>' : '') + d.providers.map(p=>{
     let bar='', note='';
     if (p.quota && p.quota.kind==='neurons'){ const pct=Math.min(100, p.stats.neurons/p.quota.daily*100); bar='<div class="bar '+(pct>85?'bad':pct>60?'warn':'')+'"><i style="width:'+pct+'%"></i></div>'; note='今日约 '+Math.round(p.stats.neurons)+' / '+p.quota.daily+' Neurons · '+p.quota.reset+' 重置'; }
     if (p.quota && p.quota.kind==='monthlyCalls'){ const pct=Math.min(100, p.stats.month/p.quota.monthly*100); bar='<div class="bar '+(pct>85?'bad':pct>60?'warn':'')+'"><i style="width:'+pct+'%"></i></div>'; note='本月 '+p.stats.month+' / 约 '+p.quota.monthly+' 次'; }
@@ -262,10 +289,142 @@ async function load(){
 load(); setInterval(load, 10000);
 </script></body></html>`;
 
+
+function isLocalRequest(req) {
+  const a = req.socket.remoteAddress || '';
+  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+}
+function settingsAllowed(req) {
+  if (isLocalRequest(req)) return true;
+  return authorized(req) && !!TOKEN;
+}
+function maskedConfig() {
+  return {
+    providers: (cfg.providers || []).map(p => ({
+      id: p.id, baseUrl: p.baseUrl || '', models: p.models || [],
+      hasKey: !!(p.apiKeyEnv ? process.env[p.apiKeyEnv] : p.apiKey),
+    })),
+    groups,
+    host: HOST, port: PORT, requireToken: cfg.requireToken !== false,
+  };
+}
+async function readBody(req) {
+  const chunks = []; let size = 0;
+  for await (const c of req) { size += c.length; if (size > 1024 * 1024) throw new Error('too large'); chunks.push(c); }
+  return Buffer.concat(chunks).toString('utf8');
+}
+async function handleSaveSettings(req, res) {
+  let data;
+  try { data = JSON.parse(await readBody(req)); } catch (_) { sendJson(res, 400, { error: { message: 'invalid JSON' } }); return; }
+  const next = JSON.parse(JSON.stringify(cfg));
+  const byId = new Map((next.providers || []).map(p => [p.id, p]));
+  for (const p of data.providers || []) {
+    const cur = byId.get(p.id) || { id: p.id };
+    if (typeof p.baseUrl === 'string' && p.baseUrl.trim()) cur.baseUrl = p.baseUrl.trim();
+    if (typeof p.apiKey === 'string' && p.apiKey.trim()) { cur.apiKey = p.apiKey.trim(); delete cur.apiKeyEnv; }
+    if (Array.isArray(p.models)) cur.models = p.models.map(x => String(x).trim()).filter(Boolean);
+    byId.set(p.id, cur);
+  }
+  next.providers = [...byId.values()];
+  if (data.groups && typeof data.groups === 'object') {
+    for (const [name, list] of Object.entries(data.groups)) {
+      if (Array.isArray(list)) next.groups = next.groups || {}, next.groups[name] = list.map(x => String(x).trim()).filter(Boolean);
+    }
+  }
+  const tmp = CONFIG_PATH + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
+  fs.renameSync(tmp, CONFIG_PATH);
+  cfg = next;
+  reloadProviders();
+  sendJson(res, 200, { ok: true, config: maskedConfig() });
+}
+async function handleTest(req, res) {
+  let data;
+  try { data = JSON.parse(await readBody(req)); } catch (_) { sendJson(res, 400, { error: { message: 'invalid JSON' } }); return; }
+  const provider = providers.get(data.providerId || '');
+  const cfgP = (cfg.providers || []).find(p => p.id === data.providerId);
+  if (!provider || !cfgP || !(cfgP.models || []).length) { sendJson(res, 400, { error: { message: 'unknown provider' } }); return; }
+  if (!provider.key) { sendJson(res, 400, { error: { message: 'no API key set for ' + provider.id } }); return; }
+  const started = Date.now();
+  try {
+    const r = await callProvider({ provider, model: cfgP.models[0] }, { messages: [{ role: 'user', content: 'Reply with OK' }], max_tokens: 8 }, false);
+    sendJson(res, 200, { ok: r.status >= 200 && r.status < 300, status: r.status, ms: Date.now() - started });
+  } catch (e) {
+    sendJson(res, 200, { ok: false, status: 0, ms: Date.now() - started, error: e.message });
+  }
+}
+
+const SETTINGS_PAGE = `<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YixiuGateway 设置</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;background:#0f1419;color:#e6edf3}
+main{max-width:820px;margin:0 auto;padding:24px}h1{font-size:20px}h1 span{color:#3fb68b}
+.card{background:#161d26;border:1px solid #26303c;border-radius:12px;padding:18px;margin:14px 0}
+label{display:block;font-size:13px;color:#8b98a5;margin:12px 0 4px}
+input,textarea{width:100%;padding:10px;border-radius:8px;border:1px solid #26303c;background:#0f1419;color:#fff;font-size:14px}
+button{padding:10px 18px;border:0;border-radius:8px;background:#3fb68b;color:#06281b;font-weight:600;cursor:pointer;margin-top:14px}
+button.ghost{background:#26303c;color:#e6edf3;margin-left:8px}
+.hint{color:#8b98a5;font-size:12.5px;line-height:1.7}.ok{color:#3fb68b}.err{color:#d85a4a}
+a{color:#3fb68b}
+</style></head><body><main>
+<h1>Yixiu<span>Gateway</span> 设置</h1>
+<p class="hint">把三家网站拿到的 API Key 粘贴到对应输入框，点保存即可，不用改任何文件。Key 只保存在这台电脑的 config.json 里，不会上传到任何地方。已经保存过的 Key 不用重填，留空表示保持不变。</p>
+<div id="providers"></div>
+<div class="card"><h2 style="font-size:15px;margin:0">调度顺序（group/free-eco）</h2>
+<p class="hint">每行一个，排前面的先用，限流或报错自动换下一行。格式：供应商/模型ID。</p>
+<textarea id="order" rows="5"></textarea></div>
+<button onclick="save()">保存设置</button>
+<a href="/" style="margin-left:12px">← 回到用量页</a>
+<p id="msg"></p>
+<script>
+let tok = localStorage.getItem('yg-token') || '';
+function headers(){ return tok ? { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' }; }
+async function load(){
+  const r = await fetch('/api/settings', { headers: headers() });
+  if (r.status === 401 || r.status === 403) { document.getElementById('msg').innerHTML = '<span class="err">需要网关令牌：先回用量页登录，再回来设置。</span>'; return; }
+  const d = await r.json();
+  document.getElementById('providers').innerHTML = d.providers.map(p =>
+    '<div class="card"><h2 style="font-size:15px;margin:0">' + p.id + (p.hasKey ? ' <span class="ok">● 已设置 Key</span>' : ' <span class="err">● 还没有 Key</span>') + '</h2>'
+    + '<label>接口地址 baseUrl</label><input id="base-' + p.id + '" value="' + p.baseUrl + '">'
+    + '<label>API Key（留空 = 不改）</label><input id="key-' + p.id + '" type="password" placeholder="' + (p.hasKey ? '已保存，留空保持不变' : '粘贴你的 Key') + '">'
+    + '<label>模型 ID（多个用逗号分隔）</label><input id="models-' + p.id + '" value="' + p.models.join(', ') + '">'
+    + '<button class="ghost" onclick="test(\\'' + p.id + '\\')">测试连接</button> <span id="test-' + p.id + '"></span></div>'
+  ).join('');
+  document.getElementById('order').value = (d.groups['free-eco'] || []).join('\\n');
+}
+async function test(id){
+  const el = document.getElementById('test-' + id); el.textContent = '测试中…';
+  const r = await fetch('/api/test', { method: 'POST', headers: headers(), body: JSON.stringify({ providerId: id }) });
+  const d = await r.json();
+  el.innerHTML = d.ok ? '<span class="ok">通了（' + d.ms + 'ms）</span>' : '<span class="err">没通：' + (d.error || ('状态 ' + d.status)) + '</span>';
+}
+async function save(){
+  const ids = [...document.querySelectorAll('[id^="base-"]')].map(e => e.id.slice(5));
+  const providers = ids.map(id => ({
+    id,
+    baseUrl: document.getElementById('base-' + id).value,
+    apiKey: document.getElementById('key-' + id).value,
+    models: document.getElementById('models-' + id).value.split(','),
+  }));
+  const groups = { 'free-eco': document.getElementById('order').value.split('\\n') };
+  const r = await fetch('/api/settings', { method: 'POST', headers: headers(), body: JSON.stringify({ providers, groups }) });
+  const d = await r.json();
+  document.getElementById('msg').innerHTML = d.ok ? '<span class="ok">保存成功，立即生效。</span>' : '<span class="err">保存失败</span>';
+  if (d.ok) load();
+}
+load();
+</script></main></body></html>`;
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/health') { sendJson(res, 200, { ok: true }); return; }
   if (url.pathname === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(DASHBOARD); return; }
+  if (url.pathname === '/settings') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(SETTINGS_PAGE); return; }
+  if (url.pathname === '/api/settings' || url.pathname === '/api/test') {
+    if (!settingsAllowed(req)) { sendJson(res, 403, { error: { message: 'settings require local access or gateway token' } }); return; }
+    if (req.method === 'GET' && url.pathname === '/api/settings') { sendJson(res, 200, maskedConfig()); return; }
+    if (req.method === 'POST' && url.pathname === '/api/settings') { handleSaveSettings(req, res); return; }
+    if (req.method === 'POST' && url.pathname === '/api/test') { handleTest(req, res); return; }
+  }
   if (!authorized(req)) { sendJson(res, 401, { error: { message: 'unauthorized' } }); return; }
   if (req.method === 'GET' && url.pathname === '/v1/models') {
     const data = [];
@@ -279,7 +438,7 @@ const server = http.createServer((req, res) => {
     sendJson(res, 200, {
       order: groups['free-eco'] || [],
       providers: (cfg.providers || []).map(p => ({
-        id: p.id, models: p.models || [], quota: QUOTA[p.id] || null,
+        id: p.id, models: p.models || [], quota: QUOTA[p.id] || null, hasKey: !!(p.apiKeyEnv ? process.env[p.apiKeyEnv] : p.apiKey),
         stats: per[p.id] || { today: 0, todayOk: 0, month: 0, inTok: 0, outTok: 0, neurons: 0, msSum: 0, lastStatus: null },
       })),
       recent,
