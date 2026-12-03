@@ -30,13 +30,15 @@ async function load(){
     const presets=[{id:'nvidia',name:'NVIDIA'},{id:'cohere',name:'Cohere'},{id:'cloudflare',name:'Cloudflare'},{id:'gemini',name:'Gemini'},{id:'openrouter',name:'OpenRouter'},{id:'groq',name:'Groq'},{id:'custom',name:'自定义'}]; const seen=new Set(); $('providerList').innerHTML=''; for(const x of [...state.providers,...presets]){ if(seen.has(x.id)) continue; seen.add(x.id); const o=document.createElement('option'); o.value=x.id; o.label=x.name; $('providerList').appendChild(o); }
     $('requestSummary').textContent='今日 '+state.totals.todayCalls+' 次 · 成功 '+state.totals.todayOk+' 次';
     document.querySelectorAll('.modeBtn').forEach(b=>b.classList.toggle('active', b.dataset.mode===state.routingMode));
-    $('modeLabel').textContent=state.routingMode==='balanced'?'均衡模式（按今日调用数分摊）':'顺序模式（按顺序逐个尝试）';
+    $('modeLabel').textContent=state.routingMode==='balanced'?'均衡模式（轮转分摊）':'顺序模式（按顺序逐个尝试）';
     renderQuota(); renderProviders(); renderRecent(); renderGlobalModels();
   }catch(e){ $('sideStatus').innerHTML='<span class="dot"></span>未连接'; toast('网关未连接：'+e.message); }
 }
 function renderQuota(){
   const wrap=$('quotaList'); wrap.innerHTML='';
-  const cf=state.providers.filter(p=>p.id.startsWith('cloudflare'));
+  const rank=id=>id==='nvidia'?0:id==='cohere'?1:id.startsWith('cloudflare')?2:3;
+  const sorted=state.providers.slice().sort((a,b)=>rank(a.id)-rank(b.id));
+  const cf=sorted.filter(p=>p.id.startsWith('cloudflare'));
   if(cf.length){
     const s=(state.quotaSummary&&state.quotaSummary.cloudflare)||{accounts:cf.length,used:0,total:cf.length*10000,remaining:cf.length*10000};
     const pct=s.total?Math.min(100,Math.round(s.used*100/s.total)):0;
@@ -44,11 +46,12 @@ function renderQuota(){
     sum.innerHTML=`<strong>Cloudflare 合计（${s.accounts} 个账号）</strong><div class="muted">今日 Neurons 估算 · 每账号 10,000/天</div><div style="font-size:22px;font-weight:800;margin-top:8px">${fmt(s.used)} / ${fmt(s.total)}</div><div class="muted">剩余约 ${fmt(s.remaining)} Neurons</div><div class="bar"><div class="fill ${pct>80?'warn':''}" style="width:${pct}%"></div></div>`;
     wrap.appendChild(sum);
   }
-  const sorted=state.providers.slice().sort((a,b)=>((b.quota&&b.quota.remaining)||0)-((a.quota&&a.quota.remaining)||0));
   for(const p of sorted){
     const q=p.quota||{}; const pct=q.percent==null?0:q.percent;
+    const title=p.id.startsWith('cloudflare')?('Cloudflare 账号 · '+p.name):p.id==='nvidia'?('NVIDIA · '+p.keys.length+' 把 Key'):p.id==='cohere'?('Cohere · '+p.keys.length+' 把 Key'):p.name;
+    const keyLines=p.keys.map(k=>`<div class="muted">${esc(k.label)}：${esc(k.status.label)} · 今日 ${fmt(k.today.calls)} 次${p.id==='cohere'?' · 本月 '+fmt(k.monthCalls)+' 次':''}</div>`).join('');
     const div=document.createElement('div'); div.className='quota-card';
-    div.innerHTML=`<strong>${esc(p.name)}</strong><div class="muted">${esc(q.label)}</div><div style="font-size:22px;font-weight:800;margin-top:8px">${fmt(q.used)}${q.total? ' / '+fmt(q.total):''}</div><div class="muted">${esc(q.unit||'')}${q.remaining!=null?' · 剩余约 '+fmt(q.remaining):''}</div><div class="bar"><div class="fill ${pct>80?'warn':''}" style="width:${pct}%"></div></div><div class="muted" style="margin-top:8px">今日成功 ${fmt(p.today.ok)} · 失败 ${fmt(p.today.fail)}</div>`;
+    div.innerHTML=`<strong>${esc(title)}</strong><div class="muted">${esc(q.label)}</div><div style="font-size:22px;font-weight:800;margin-top:8px">${fmt(q.used)}${q.total? ' / '+fmt(q.total):''}</div><div class="muted">${esc(q.unit||'')}${q.remaining!=null?' · 剩余约 '+fmt(q.remaining):''}</div><div class="bar"><div class="fill ${pct>80?'warn':''}" style="width:${pct}%"></div></div><div class="muted" style="margin-top:8px">今日成功 ${fmt(p.today.ok)} · 失败 ${fmt(p.today.fail)}</div>${keyLines}`;
     wrap.appendChild(div);
   }
 }
