@@ -22,7 +22,7 @@
       <div class="muted">本机端口 3427</div>
       <div class="muted" id="sideKeys">Key 0 个</div>
     </div>
-    <div class="side-foot">v4.1.19 · Windows 便携版</div>
+    <div class="side-foot">v4.1.20 · Windows 便携版</div>
   </aside>
 
   <main class="main">
@@ -64,6 +64,7 @@
         <div class="panel-head"><div><h2>API 服务</h2><p>把下面信息填到你的软件里即可。</p></div><span id="apiBadge" class="pill green"><span class="dot"></span>API 正在监听</span></div>
         <div class="kv"><span>本机接口地址</span><code id="localUrl">http://127.0.0.1:3427/v1</code><button class="btn small soft copy" data-copy="localUrl">复制</button></div>
         <div class="kv"><span>外网接口地址</span><code id="externalUrl">尚未生成</code><button class="btn small soft copy" data-copy="externalUrl">复制</button></div>
+        <div class="kv"><span>固定外网地址</span><input id="fixedUrlInput" type="password" placeholder="如 https://gateway.example.com/v1" style="min-width:300px"><span><button class="btn small soft" id="fixedUrlEye">显示</button> <button class="btn small soft" id="fixedUrlSave">保存</button> <button class="btn small soft" id="fixedUrlCopy">复制</button></span></div>
         <div class="kv"><span>模型 ID</span><code>group/free-eco</code><button class="btn small soft" id="copyModel">复制</button></div>
         <div class="kv"><span>网关令牌</span><code id="tokenState">外网必填 · 本地可空</code><span><button class="btn small soft" id="tokenCopy">复制令牌</button> <button class="btn small soft" id="tokenReset">重新生成</button></span></div>
         <div class="kv"><span>自定义令牌</span><input id="tokenCustom" placeholder="输入你自己的令牌，留空保存则自动生成" style="min-width:280px"><button class="btn small soft" id="tokenSave">保存并启用</button></div>
