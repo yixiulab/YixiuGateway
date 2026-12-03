@@ -63,7 +63,7 @@ function defaultConfig() {
   return {
     version: 4, host: '127.0.0.1', port: 3427,
     gatewayToken: '', requireToken: false, externalAccess: false, allowRemoteSettings: false,
-    routingMode: 'sequential', sheetUrl: '', sheetAutoSync: false,
+    routingMode: 'sequential', sheetUrl: '', sheetAutoSync: false, fixedUrl: '',
     providers: [
       { id: 'nvidia', name: 'NVIDIA', baseUrl: KNOWN.nvidia.baseUrl, enabled: true, models: KNOWN.nvidia.models.slice(), keys: [] },
       { id: 'cohere', name: 'Cohere', baseUrl: KNOWN.cohere.baseUrl, enabled: true, models: KNOWN.cohere.models.slice(), keys: [] },
@@ -281,7 +281,7 @@ function publicState() {
   const recent = stats.usage.slice(-50).reverse().map(e => ({ ts: e.ts, provider: e.provider, model: e.model, keyId: e.keyId, status: e.status, ok: !!e.ok, latencyMs: e.latencyMs || null, promptTokens: e.promptTokens || 0, completionTokens: e.completionTokens || 0, tokens: (e.promptTokens || 0) + (e.completionTokens || 0), error: e.error || '' }));
   return {
     ok: true, version: 4, startedAt: server && server.startedAt, port: cfg.port, routingMode: cfg.routingMode,
-    externalAccess: !!cfg.externalAccess, hasGatewayToken: !!cfg.gatewayToken, gatewayToken: cfg.gatewayToken || '', sheetUrl: cfg.sheetUrl || '', sheetAutoSync: !!cfg.sheetAutoSync,
+    externalAccess: !!cfg.externalAccess, hasGatewayToken: !!cfg.gatewayToken, gatewayToken: cfg.gatewayToken || '', sheetUrl: cfg.sheetUrl || '', sheetAutoSync: !!cfg.sheetAutoSync, fixedUrl: cfg.fixedUrl || '',
     totals: { todayCalls: stats.totalToday, todayOk: stats.okToday, todayTokens: stats.tokensToday, avgLatency: stats.avgLatency, successRate: stats.totalToday ? Math.round(stats.okToday * 100 / stats.totalToday) : 100 },
     providers, routes: cfg.routes, recent, quotaSummary,
     tunnel: { status: tunnel.status, url: tunnel.url, startedAt: tunnel.startedAt, error: tunnel.error }
@@ -506,7 +506,7 @@ function start(options = {}) {
       if (u.pathname === '/api/token/set' && req.method === 'POST') { const b = await readBody(req); const t = String(b.token || '').trim(); cfg.gatewayToken = t || crypto.randomBytes(24).toString('hex'); cfg.externalAccess = true; saveConfig(); fs.writeFileSync(path.join(dataDir, 'token.txt'), cfg.gatewayToken); sendJson(res, 200, { ok: true, token: cfg.gatewayToken }); return; }
       if (u.pathname === '/api/update/check' && req.method === 'GET') { try { sendJson(res, 200, await checkUpdate()); } catch (e) { sendJson(res, 200, { current: appVersion, hasUpdate: false, error: e.message }); } return; }
       if (u.pathname === '/api/update/apply' && req.method === 'POST') { try { sendJson(res, 200, await applyUpdate()); } catch (e) { sendJson(res, 500, { error: { message: e.message } }); } return; }
-      if (u.pathname === '/api/settings' && req.method === 'POST') { const b = await readBody(req); if (b.gatewayToken) cfg.gatewayToken = b.gatewayToken; if (typeof b.externalAccess === 'boolean') cfg.externalAccess = b.externalAccess; if (typeof b.sheetAutoSync === 'boolean') cfg.sheetAutoSync = b.sheetAutoSync; saveConfig(); sendJson(res, 200, { ok: true }); return; }
+      if (u.pathname === '/api/settings' && req.method === 'POST') { const b = await readBody(req); if (b.gatewayToken) cfg.gatewayToken = b.gatewayToken; if (typeof b.externalAccess === 'boolean') cfg.externalAccess = b.externalAccess; if (typeof b.sheetAutoSync === 'boolean') cfg.sheetAutoSync = b.sheetAutoSync; if (typeof b.fixedUrl === 'string') cfg.fixedUrl = b.fixedUrl.trim(); saveConfig(); sendJson(res, 200, { ok: true }); return; }
       if (u.pathname === '/api/tunnel/start' && req.method === 'POST') { await startTunnel(); sendJson(res, 200, { ok: true, tunnel: { status: tunnel.status, url: tunnel.url, error: tunnel.error } }); return; }
       if (u.pathname === '/api/tunnel/named' && req.method === 'POST') { const b = await readBody(req); if (b.hostname) cfg.tunnelHostname = String(b.hostname).replace(/^https?:\/\//, '').replace(/\/$/, ''); if (b.token) cfg.tunnelToken = String(b.token).trim(); cfg.tunnelMode = 'named'; cfg.tunnelAutoStart = true; saveConfig(); stopTunnel(); await startTunnel(); sendJson(res, 200, { ok: true, tunnel: { status: tunnel.status, url: tunnel.url, error: tunnel.error } }); return; }
       if (u.pathname === '/api/tunnel/stop' && req.method === 'POST') { stopTunnel(); sendJson(res, 200, { ok: true }); return; }
