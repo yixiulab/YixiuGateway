@@ -27,8 +27,7 @@ Write-Host "程序已复制到 $dst"
 $cfg = Join-Path $dst 'config.json'
 if (-not (Test-Path $cfg)) {
     Copy-Item (Join-Path $dst 'config.example.json') $cfg
-    Write-Host '已生成 config.json，请打开它填入三家的 key 与 Cloudflare Account ID。' -ForegroundColor Yellow
-    Start-Process notepad.exe $cfg
+    Write-Host '已生成 config.json。稍后在浏览器设置页粘贴三家 Key 即可，不用改文件。' -ForegroundColor Yellow
 } else {
     Write-Host 'config.json 已存在，保留原配置。'
 }
@@ -41,8 +40,8 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
 Write-Host '已建开机自启任务 YixiuGateway。'
 
-# 5. 立即启动并打开仪表盘
+# 5. 立即启动并打开设置页
 Start-ScheduledTask -TaskName $taskName
 Start-Sleep -Seconds 2
-Start-Process 'http://127.0.0.1:3427/'
-Write-Host '完成。仪表盘：http://127.0.0.1:3427/ ；软件接口：http://127.0.0.1:3427/v1 ，模型填 group/free-eco。'
+Start-Process 'http://127.0.0.1:3427/settings'
+Write-Host '完成。设置页已打开，粘贴 Key 保存即可。用量页：http://127.0.0.1:3427/ ；软件接口：http://127.0.0.1:3427/v1 ，模型填 group/free-eco。'
