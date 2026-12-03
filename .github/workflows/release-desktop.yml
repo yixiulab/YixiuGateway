@@ -6,7 +6,7 @@ on:
       tag:
         description: Release tag to upload the exe to
         required: true
-        default: v4.1.14
+        default: v4.1.15
 
 permissions:
   contents: write
