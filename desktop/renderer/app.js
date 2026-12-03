@@ -25,6 +25,8 @@ async function load(){
     $('tunnelBadge').textContent=state.tunnel.status==='running'?'运行中':(state.tunnel.status==='starting'?'生成中':'未启动');
     $('tunnelBadge').className='pill '+(state.tunnel.status==='running'?'green':(state.tunnel.status==='starting'?'yellow':'gray'));
     $('sheetUrl').value=state.sheetUrl||'';
+    $('tokenState').textContent=state.gatewayToken||'尚未生成';
+    const presets=[{id:'nvidia',name:'NVIDIA'},{id:'cohere',name:'Cohere'},{id:'cloudflare',name:'Cloudflare'},{id:'gemini',name:'Gemini'},{id:'openrouter',name:'OpenRouter'},{id:'groq',name:'Groq'},{id:'custom',name:'自定义'}]; const seen=new Set(); $('providerList').innerHTML=''; for(const x of [...state.providers,...presets]){ if(seen.has(x.id)) continue; seen.add(x.id); const o=document.createElement('option'); o.value=x.id; o.label=x.name; $('providerList').appendChild(o); }
     $('requestSummary').textContent='今日 '+state.totals.todayCalls+' 次 · 成功 '+state.totals.todayOk+' 次';
     document.querySelectorAll('.modeBtn').forEach(b=>b.classList.toggle('active', b.dataset.mode===state.routingMode));
     renderQuota(); renderProviders(); renderRecent();
@@ -86,12 +88,15 @@ document.querySelectorAll('.modeBtn').forEach(b=>b.onclick=async()=>{ await api(
 document.querySelectorAll('.filterBtn').forEach(b=>b.onclick=()=>{ filter=b.dataset.filter; document.querySelectorAll('.filterBtn').forEach(x=>x.classList.toggle('active',x===b)); renderRecent(); });
 document.querySelectorAll('.copy').forEach(b=>b.onclick=()=>copyText($(b.dataset.copy).textContent));
 $('copyModel').onclick=()=>copyText('group/free-eco');
-$('addKeyBtn').onclick=async()=>{ const value=$('newKey').value.trim(); if(!value){ toast('请先粘贴 Key'); return; } await api('/api/keys',{providerId:$('newProvider').value,model:$('newModel').value.trim(),baseUrl:$('newBase').value.trim(),label:$('newLabel').value.trim(),value}); $('newKey').value=''; toast('Key 已保存'); load(); };
+$('addKeyBtn').onclick=async()=>{ const value=$('newKey').value.trim(); if(!value){ toast('请先粘贴 Key'); return; } await api('/api/keys',{providerId:$('newProvider').value.trim()||'custom',model:$('newModel').value.trim(),baseUrl:$('newBase').value.trim(),label:$('newLabel').value.trim(),value}); $('newKey').value=''; toast('Key 已保存'); load(); };
+$('addProviderBtn').onclick=async()=>{ const providerId=$('newProvider').value.trim(); if(!providerId){ toast('请先输入供应商名称'); return; } await api('/api/keys',{action:'addProvider',providerId,model:$('newModel').value.trim(),baseUrl:$('newBase').value.trim()}); toast('供应商已新增'); load(); };
+$('deleteProviderBtn').onclick=async()=>{ const providerId=$('newProvider').value.trim(); if(!providerId){ toast('请先选择供应商'); return; } if(!confirm('删除供应商 '+providerId+'？它的 Key 和路由会一起删除。')) return; await api('/api/keys',{action:'deleteProvider',providerId}); toast('供应商已删除'); load(); };
 $('sheetBtn').onclick=async()=>{ const url=$('sheetUrl').value.trim(); if(!url){ toast('请粘贴表格链接'); return; } $('sheetResult').textContent='正在读取表格...'; try{ const r=await api('/api/sheet/import',{url}); $('sheetResult').textContent=`完成：新增 ${r.imported} 个，更新 ${r.updated} 个，跳过 ${r.skipped} 行。`; toast('表格导入完成'); load(); }catch(e){ $('sheetResult').textContent=e.message; } };
 $('tunnelStart').onclick=async()=>{ toast('正在生成外网地址，首次会下载隧道组件'); const r=await api('/api/tunnel/start',{}); if(r.tunnel&&r.tunnel.error) toast(r.tunnel.error); setTimeout(load,2500); };
 $('tunnelReset').onclick=async()=>{ await api('/api/tunnel/reset',{}); toast('正在重置外网地址'); setTimeout(load,2500); };
 $('tunnelStop').onclick=async()=>{ await api('/api/tunnel/stop',{}); toast('外网地址已停止'); load(); };
-$('tokenReset').onclick=async()=>{ const r=await api('/api/token/reset',{}); $('tokenBox').textContent='新令牌已生成，请复制到软件 API Key：'+r.token; toast('令牌已重置'); load(); };
+$('tokenReset').onclick=async()=>{ const r=await api('/api/token/reset',{}); $('tokenState').textContent=r.token; $('tokenBox').textContent='新令牌已生成，已显示在上面的网关令牌里。'; toast('令牌已重置'); load(); };
+$('tokenCopy').onclick=()=>copyText($('tokenState').textContent);
 $('copyAddr').onclick=async()=>{ const url=state&&state.tunnel.url?state.tunnel.url+'/v1':'http://127.0.0.1:3427/v1'; await copyText('接口地址：'+url+'\n模型：group/free-eco\nAPI Key：填网关令牌（外网必填，本地可空）'); };
 $('testAllBtn').onclick=async()=>{ if(!state) return; for(const p of state.providers){ for(const k of p.keys){ try{ await api('/api/keys/test',{providerId:p.id,keyId:k.id}); }catch(e){} } } toast('全部测试完成'); load(); };
 async function checkUpdate(manual){ try{ const u=await api('/api/update/check'); if(u.hasUpdate){ $('updateBanner').style.display='block'; $('updateTitle').textContent='有新版本 v'+u.latest+'（当前 v'+u.current+'）'; $('updateNotes').textContent=u.notes||''; if(manual) toast('发现新版本 v'+u.latest); } else if(manual){ toast(u.error?('检查更新失败：'+u.error):'已是最新版本 v'+u.current); } }catch(e){ if(manual) toast('检查更新失败：'+e.message); } }
