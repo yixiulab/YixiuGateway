@@ -25,6 +25,7 @@ async function load(){
     $('tunnelBadge').textContent=state.tunnel.status==='running'?'运行中':(state.tunnel.status==='starting'?'生成中':'未启动');
     $('tunnelBadge').className='pill '+(state.tunnel.status==='running'?'green':(state.tunnel.status==='starting'?'yellow':'gray'));
     $('sheetUrl').value=state.sheetUrl||'';
+    if(document.activeElement!==$('fixedUrlInput')) $('fixedUrlInput').value=state.fixedUrl||(state.tunnel.url?state.tunnel.url+'/v1':'');
     $('tokenState').textContent=state.gatewayToken||'尚未生成';
     const presets=[{id:'nvidia',name:'NVIDIA'},{id:'cohere',name:'Cohere'},{id:'cloudflare',name:'Cloudflare'},{id:'gemini',name:'Gemini'},{id:'openrouter',name:'OpenRouter'},{id:'groq',name:'Groq'},{id:'custom',name:'自定义'}]; const seen=new Set(); $('providerList').innerHTML=''; for(const x of [...state.providers,...presets]){ if(seen.has(x.id)) continue; seen.add(x.id); const o=document.createElement('option'); o.value=x.id; o.label=x.name; $('providerList').appendChild(o); }
     $('requestSummary').textContent='今日 '+state.totals.todayCalls+' 次 · 成功 '+state.totals.todayOk+' 次';
@@ -121,6 +122,9 @@ $('tokenReset').onclick=async()=>{ const r=await api('/api/token/reset',{}); $('
 $('tokenCopy').onclick=()=>copyText($('tokenState').textContent);
 $('tokenSave').onclick=async()=>{ const r=await api('/api/token/set',{token:$('tokenCustom').value.trim()}); $('tokenState').textContent=r.token; $('tokenCustom').value=''; $('tokenBox').textContent='令牌已保存并启用。'; toast('令牌已启用'); load(); };
 $('copyAddr').onclick=async()=>{ const url=state&&state.tunnel.url?state.tunnel.url+'/v1':'http://127.0.0.1:3427/v1'; await copyText('接口地址：'+url+'\n模型：group/free-eco\nAPI Key：填网关令牌（外网必填，本地可空）'); };
+$('fixedUrlEye').onclick=()=>{ const i=$('fixedUrlInput'); i.type=i.type==='password'?'text':'password'; $('fixedUrlEye').textContent=i.type==='password'?'显示':'隐藏'; };
+$('fixedUrlSave').onclick=async()=>{ await api('/api/settings',{fixedUrl:$('fixedUrlInput').value.trim()}); toast('固定地址已保存'); load(); };
+$('fixedUrlCopy').onclick=()=>copyText($('fixedUrlInput').value);
 $('testAllBtn').onclick=async()=>{ if(!state) return; for(const p of state.providers){ for(const k of p.keys){ try{ await api('/api/keys/test',{providerId:p.id,keyId:k.id}); }catch(e){} } } toast('全部测试完成'); load(); };
 async function checkUpdate(manual){ try{ const u=await api('/api/update/check'); if(u.hasUpdate){ $('updateBanner').style.display='block'; $('updateTitle').textContent='有新版本 v'+u.latest+'（当前 v'+u.current+'）'; $('updateNotes').textContent=u.notes||''; if(manual) toast('发现新版本 v'+u.latest); } else if(manual){ toast(u.error?('检查更新失败：'+u.error):'已是最新版本 v'+u.current); } }catch(e){ if(manual) toast('检查更新失败：'+e.message); } }
 $('updateBtn').onclick=async()=>{ $('updateBtn').disabled=true; $('updateBtn').textContent='正在下载更新...'; try{ const r=await api('/api/update/apply',{}); if(r.updated){ toast('更新已下载，软件即将重启'); } else { toast('已是最新版本'); $('updateBanner').style.display='none'; } }catch(e){ toast(e.message); $('updateBtn').disabled=false; $('updateBtn').textContent='立即更新'; } };
