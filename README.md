@@ -19,6 +19,10 @@ Big gateways (thousands of files) cannot be fully reviewed by their users. This 
 2. Run: `node gateway.js`
 3. Point any OpenAI-compatible client at `http://127.0.0.1:3427/v1`, model `group/free-eco`.
 
+## Windows desktop app
+
+`desktop/` is a portable Windows app (Electron, no installer): double-click `YixiuGateway-Portable.exe` and it opens a dashboard while running the gateway locally. It adds multi-key pools per provider, sequential/balanced scheduling, Google Sheet key import, quota estimates, request logs, and a Cloudflare Quick Tunnel button for temporary external access. Full architecture, flows, sheet headers, API list, and build steps: [`desktop/README.md`](desktop/README.md).
+
 ## Docs and helpers
 
 - `REGISTRATION.md` — free-tier registration steps, model notes, and quota rules for NVIDIA / Cohere / Cloudflare.
