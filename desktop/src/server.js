@@ -249,8 +249,15 @@ function usageStats() {
   }
   return { usage, byKey, byProvider, byModel, totalToday, okToday, tokensToday, avgLatency: latencyCount ? Math.round(latencySum / latencyCount) : null };
 }
+function markLimited(k) {
+  k.state = k.state || {}; const now = Date.now();
+  if (!k.state.autoDisabled) { k.state.cooldownSince = new Date(now).toISOString(); k.state.cooldownUntil = new Date(now + 24 * 3600 * 1000).toISOString(); }
+  else { k.state.cooldownUntil = new Date(now + 3600 * 1000).toISOString(); }
+  k.state.nextRetestAt = k.state.cooldownUntil; k.state.autoDisabled = true; k.enabled = false;
+}
 function keyStatus(k, stats) {
   const st = k.state || {}; const now = Date.now();
+  if (st.autoDisabled) return { code: 'limited', label: '限流冷却', color: 'yellow' };
   if (k.enabled === false) return { code: 'disabled', label: '已停用', color: 'gray' };
   if (!k.value) return { code: 'missing', label: '未填 Key', color: 'gray' };
   if (st.cooldownUntil && new Date(st.cooldownUntil).getTime() > now) return { code: 'limited', label: '限流冷却', color: 'yellow' };
@@ -264,7 +271,7 @@ function keyStatus(k, stats) {
 function quotaFor(p, stats) {
   const s = stats.byProvider[p.id] || { calls: 0, monthCalls: 0, neurons: 0 };
   if (p.id.startsWith('cloudflare')) { const used = Math.round(s.neurons || 0); return { label: '今日 Neurons 估算', used, total: 10000, remaining: Math.max(0, 10000 - used), unit: 'Neurons', percent: Math.min(100, Math.round(used / 100)) }; }
-  if (p.id === 'cohere') return { label: '本月调用', used: s.monthCalls || 0, total: 1000, unit: '次', percent: Math.min(100, Math.round((s.monthCalls || 0) / 10)) };
+  if (p.id === 'cohere') { const n = Math.max(1, p.keys.filter(k => k.value).length); const total = 1000 * n; return { label: '本月调用（' + n + ' 把 Key 合计）', used: s.monthCalls || 0, total, remaining: Math.max(0, total - (s.monthCalls || 0)), unit: '次', percent: Math.min(100, Math.round((s.monthCalls || 0) * 100 / total)) }; }
   if (p.id === 'nvidia') return { label: '速率上限约 40 次/分钟', used: s.calls || 0, total: null, unit: '今日调用', percent: null };
   return { label: '今日调用', used: s.calls || 0, total: null, unit: '次', percent: null };
 }
@@ -273,7 +280,7 @@ function publicState() {
   const providers = cfg.providers.map(p => ({
     id: p.id, name: p.name, baseUrl: p.baseUrl, enabled: p.enabled !== false, models: p.models,
     quota: quotaFor(p, stats), today: stats.byProvider[p.id] || { calls: 0, ok: 0, fail: 0, tokens: 0 },
-    keys: p.keys.map(k => ({ id: k.id, label: k.label, masked: maskKey(k.value), hasKey: !!k.value, enabled: k.enabled !== false, priority: k.priority || 1, source: k.source || 'manual', status: keyStatus(k, stats), today: stats.byKey[k.id] || { calls: 0, ok: 0, fail: 0, tokens: 0 }, lastCheckedAt: (k.state || {}).lastCheckedAt || '', lastError: (k.state || {}).lastError || '' }))
+    keys: p.keys.map(k => ({ id: k.id, label: k.label, masked: maskKey(k.value), hasKey: !!k.value, enabled: k.enabled !== false, priority: k.priority || 1, source: k.source || 'manual', status: keyStatus(k, stats), today: stats.byKey[k.id] || { calls: 0, ok: 0, fail: 0, tokens: 0 }, monthCalls: (stats.byKey[k.id] || {}).monthCalls || 0, cooldownUntil: (k.state || {}).cooldownUntil || '', lastCheckedAt: (k.state || {}).lastCheckedAt || '', lastError: (k.state || {}).lastError || '' }))
   }));
   const cfProviders = providers.filter(p => p.id.startsWith('cloudflare'));
   const cfUsed = cfProviders.reduce((a, p) => a + (p.quota.used || 0), 0);
@@ -353,20 +360,20 @@ async function testKey(providerId, keyId) {
   const r = await fetchJson(upstreamUrl(p.baseUrl, '/chat/completions'), { method: 'POST', headers: { Authorization: 'Bearer ' + k.value }, body: { model, messages: [{ role: 'user', content: 'Reply OK' }], max_tokens: 32 }, timeout: 60000 });
   const latencyMs = Date.now() - started;
   k.state = k.state || {}; k.state.lastStatus = r.status; k.state.lastCheckedAt = nowIso(); k.state.lastError = r.status >= 200 && r.status < 300 ? '' : ('HTTP ' + r.status);
-  if (r.status === 429) k.state.cooldownUntil = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+  if (r.status === 429) markLimited(k); else if (r.status >= 200 && r.status < 300 && k.state.autoDisabled) { k.state.autoDisabled = false; k.state.cooldownUntil = ''; k.state.nextRetestAt = ''; k.enabled = true; }
   saveConfig();
   logUsage({ ts: nowIso(), provider: p.id, model, keyId: k.id, status: r.status, ok: r.status >= 200 && r.status < 300, latencyMs, promptTokens: (r.json && r.json.usage && r.json.usage.prompt_tokens) || 0, completionTokens: (r.json && r.json.usage && r.json.usage.completion_tokens) || 0, test: true });
   return { status: r.status, ok: r.status >= 200 && r.status < 300, latencyMs };
 }
+let balancedCursor = 0;
 function orderedCandidates() {
   const list = candidates(); const stats = usageStats(); const now = Date.now();
   const healthy = list.filter(c => { const until = c.key.state && c.key.state.cooldownUntil; return !(until && new Date(until).getTime() > now); });
   const pool = healthy.length ? healthy : list;
   if (cfg.routingMode === 'balanced') {
-    return pool.slice().sort((a, b) => {
-      const sa = stats.byKey[a.key.id] || { calls: 0 }, sb = stats.byKey[b.key.id] || { calls: 0 };
-      return (sa.calls - sb.calls) || (a.routeIndex - b.routeIndex) || ((a.key.priority || 1) - (b.key.priority || 1));
-    });
+    if (!pool.length) return pool;
+    const start = balancedCursor++ % pool.length;
+    return pool.slice(start).concat(pool.slice(0, start));
   }
   return pool;
 }
@@ -403,7 +410,7 @@ async function handleChat(req, res, body) {
       const latencyMs = Date.now() - started;
       const ok = r.status >= 200 && r.status < 300;
       c.key.state = c.key.state || {}; c.key.state.lastStatus = r.status; c.key.state.lastCheckedAt = nowIso(); c.key.state.lastError = ok ? '' : ('HTTP ' + r.status);
-      if (r.status === 429) c.key.state.cooldownUntil = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+      if (r.status === 429) markLimited(c.key);
       saveConfig();
       logUsage({ ts: nowIso(), provider: c.provider.id, model: c.model, keyId: c.key.id, status: r.status, ok, latencyMs, promptTokens: (r.json && r.json.usage && r.json.usage.prompt_tokens) || 0, completionTokens: (r.json && r.json.usage && r.json.usage.completion_tokens) || 0, error: ok ? '' : ('HTTP ' + r.status) });
       if (ok) { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' }); res.end(r.text); return; }
@@ -515,6 +522,7 @@ function start(options = {}) {
     } catch (e) { sendJson(res, 500, { error: { message: e.message } }); }
   });
   server.startedAt = nowIso();
+  setInterval(async () => { const now = Date.now(); for (const p of cfg.providers) for (const k of p.keys) { const st = k.state || {}; if (st.autoDisabled && st.nextRetestAt && new Date(st.nextRetestAt).getTime() <= now) { try { await testKey(p.id, k.id); } catch (e) { k.state.nextRetestAt = new Date(now + 3600 * 1000).toISOString(); saveConfig(); } } } }, 60000);
   return new Promise((resolve, reject) => { server.once('error', reject); server.listen(cfg.port, cfg.host || '127.0.0.1', () => { if (cfg.tunnelMode === 'named' && cfg.tunnelAutoStart && cfg.tunnelToken) startTunnel().catch(() => {}); resolve(server); }); });
 }
 module.exports = { start, publicState };
