@@ -8,7 +8,7 @@
       "package.json"
     ],
     "portable": {
-      "artifactName": "YixiuGateway-Portable.exe"
+      "artifactName": "Gateway-Portable.exe"
     },
     "productName": "Gateway",
     "win": {
@@ -27,6 +27,6 @@
     "dist": "electron-builder --win portable --x64",
     "start": "electron ."
   },
-  "version": "4.1.11",
+  "version": "4.1.12",
   "productName": "Gateway"
 }
