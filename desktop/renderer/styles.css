@@ -12,3 +12,25 @@ tr[draggable=true]{cursor:grab}tr.dragging{opacity:.45;background:#e8f1ff}body.d
 .modelName{font-size:15px;font-weight:650;word-break:break-all}
 body.dark .famCard{background:#101c2f;border-color:#24344d}
 body.dark .modelItem{border-color:#24344d}
+.mode-switch{padding:5px;border:1px solid #cfe0f2;background:#eaf2fb}
+.mode-switch .modeBtn{padding:11px 18px;font-size:15px}
+.mode-switch .modeBtn.active{background:linear-gradient(135deg,#0b5fa5,#12a5b8);box-shadow:0 6px 16px rgba(11,95,165,.25)}
+.mode-desc{display:block;color:#52627a;font-size:13px;margin-top:4px}
+.mode-bar{display:flex;justify-content:space-between;gap:16px;align-items:center;border:1px solid #d7e1ee;border-radius:16px;padding:14px 16px;margin:14px 0;background:#fbfdff}
+.mode-bar strong{font-size:16px}
+.add-key-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
+.add-key-row input{margin-top:0}
+.tutorial-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:14px}
+.tutorial-card{border:1px solid #e8eef7;border-radius:16px;padding:16px;background:#fbfdff}
+.tutorial-card h3{margin:0 0 6px}
+.tutorial-card a{text-decoration:none}
+.sheet-example{max-width:520px;margin:10px 0 14px}
+.sheet-example table{margin-top:0}
+.tunnel-doc{margin-top:14px;border:1px solid #d7e1ee;border-radius:14px;padding:12px 14px;background:#fbfdff}
+.tunnel-doc summary{cursor:pointer;font-weight:800;color:#175cd3}
+.tunnel-doc ol{margin:10px 0 0 18px;color:#344054;line-height:1.65}
+body.dark .mode-switch{background:#0b1526;border-color:#2c3e5c}
+body.dark .mode-desc{color:#9fb0c3}
+body.dark .mode-bar,body.dark .tutorial-card,body.dark .tunnel-doc{background:#101c2f;border-color:#24344d}
+body.dark .tunnel-doc ol{color:#d7e3f2}
+@media(max-width:1050px){.tutorial-grid{grid-template-columns:1fr}.mode-bar{align-items:flex-start;flex-direction:column}.add-key-row{grid-template-columns:1fr}}
