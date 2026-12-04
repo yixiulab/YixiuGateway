@@ -19,12 +19,20 @@ const PRICES = {
 const KNOWN = {
   nvidia: { name: 'NVIDIA', baseUrl: 'https://integrate.api.nvidia.com/v1', models: ['nvidia/nemotron-3.5-super-vl-120b-a12b'] },
   cohere: { name: 'Cohere', baseUrl: 'https://api.cohere.ai/compatibility/v1', models: ['command-a-03-2025'] },
-  cloudflare: { name: 'Cloudflare', baseUrl: '', models: ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/meta/llama-3.2-3b-instruct'] },
+  cloudflare: { name: 'Cloudflare', baseUrl: '', models: ['@cf/openai/gpt-oss-20b', '@cf/meta/llama-4-scout-17b-16e-instruct'] },
   groq: { name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', models: [] },
   openrouter: { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', models: ['openrouter/free'] },
   gemini: { name: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', models: ['gemini-3.1-flash-lite'] },
   vertex: { name: 'Vertex AI', baseUrl: 'https://aiplatform.googleapis.com/v1', models: ['gemini-3.1-flash-lite'] }
 };
+const MODEL_CATALOG = [
+  { key: 'nvidia', label: 'NVIDIA', match: id => id === 'nvidia', models: ['nvidia/nemotron-3.5-super-vl-120b-a12b'] },
+  { key: 'cohere', label: 'Cohere', match: id => id === 'cohere', models: ['command-a-03-2025'] },
+  { key: 'cloudflare', label: 'Cloudflare（全部账号）', match: id => id.startsWith('cloudflare'), models: ['@cf/openai/gpt-oss-20b', '@cf/meta/llama-4-scout-17b-16e-instruct'] },
+  { key: 'vertex', label: 'Vertex AI', match: id => id === 'vertex', models: ['gemini-3.1-flash-lite'] }
+];
+function familyOfProviderId(pid) { const f = MODEL_CATALOG.find(x => x.match(String(pid || ''))); return f ? f.key : String(pid || ''); }
+function catalogFor(pid) { return MODEL_CATALOG.find(x => x.match(String(pid || ''))) || null; }
 
 let cfg = null;
 let dataDir = '';
@@ -68,13 +76,14 @@ function defaultConfig() {
     providers: [
       { id: 'nvidia', name: 'NVIDIA', baseUrl: KNOWN.nvidia.baseUrl, enabled: true, models: KNOWN.nvidia.models.slice(), keys: [] },
       { id: 'cohere', name: 'Cohere', baseUrl: KNOWN.cohere.baseUrl, enabled: true, models: KNOWN.cohere.models.slice(), keys: [] },
-      { id: 'cloudflare', name: 'Cloudflare', baseUrl: '', enabled: true, models: KNOWN.cloudflare.models.slice(), keys: [] }
+      { id: 'cloudflare', name: 'Cloudflare', baseUrl: '', enabled: true, models: ['@cf/openai/gpt-oss-20b'], keys: [] },
+      { id: 'vertex', name: 'Vertex AI', baseUrl: KNOWN.vertex.baseUrl, enabled: true, models: KNOWN.vertex.models.slice(), keys: [] }
     ],
     routes: [
       { provider: 'nvidia', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', enabled: true },
       { provider: 'cohere', model: 'command-a-03-2025', enabled: true },
-      { provider: 'cloudflare', model: '@cf/meta/llama-4-scout-17b-16e-instruct', enabled: true },
-      { provider: 'cloudflare', model: '@cf/meta/llama-3.2-3b-instruct', enabled: true }
+      { provider: 'cloudflare', model: '@cf/openai/gpt-oss-20b', enabled: true },
+      { provider: 'vertex', model: 'gemini-3.1-flash-lite', enabled: true }
     ]
   };
 }
@@ -196,6 +205,69 @@ function ensureProvider(pidRaw, baseUrl, model) {
   if (model && !cfg.routes.some(r => r.provider === pid && r.model === model)) cfg.routes.push({ provider: pid, model, enabled: true });
   return p;
 }
+function cleanKeyValue(v) { return String(v || '').trim().replace(/^["']|["']$/g, '').trim(); }
+function cloudflareBase(accountId) { return 'https://api.cloudflare.com/client/v4/accounts/' + accountId + '/ai/v1'; }
+function parseAccountId(text) { const m = String(text || '').match(/\b[0-9a-f]{32}\b/i); return m ? m[0].toLowerCase() : ''; }
+function ensureCloudflareProvider(accountId, label) {
+  const baseUrl = cloudflareBase(accountId);
+  let p = cfg.providers.find(x => x.id.startsWith('cloudflare') && x.baseUrl === baseUrl);
+  if (p) return p;
+  const pid = 'cloudflare-' + accountId.slice(-4);
+  p = ensureProvider(pid, baseUrl, '@cf/openai/gpt-oss-20b');
+  p.name = label && /cloudflare/i.test(label) ? label : ('Cloudflare ' + accountId.slice(-4));
+  if (!p.models.length) p.models = ['@cf/openai/gpt-oss-20b'];
+  return p;
+}
+async function cloudflareAccountMatches(baseUrl, key) {
+  try {
+    const r = await fetchJson(upstreamUrl(baseUrl, '/chat/completions'), { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: { model: '@cf/openai/gpt-oss-20b', messages: [{ role: 'user', content: 'OK' }], max_tokens: 1 }, timeout: 30000 });
+    return r.status === 200 || r.status === 429;
+  } catch { return false; }
+}
+async function detectKeyProvider(key, label) {
+  const value = cleanKeyValue(key);
+  const hint = String(label || '');
+  if (!value) throw new Error('Key 为空');
+  if (/^nvapi-/i.test(value)) return { provider: ensureProvider('nvidia', KNOWN.nvidia.baseUrl, KNOWN.nvidia.models[0]) };
+  if (/^AQ\./.test(value)) return { provider: ensureProvider('vertex', KNOWN.vertex.baseUrl, KNOWN.vertex.models[0]) };
+  if (/^AIza/.test(value)) return { provider: ensureProvider('gemini', KNOWN.gemini.baseUrl, KNOWN.gemini.models[0]) };
+  if (/^sk-or-/i.test(value)) return { provider: ensureProvider('openrouter', KNOWN.openrouter.baseUrl, KNOWN.openrouter.models[0]) };
+  if (/^gsk_/i.test(value)) return { provider: ensureProvider('groq', KNOWN.groq.baseUrl, '') };
+  const accountId = parseAccountId(hint);
+  if (accountId) {
+    const ok = await cloudflareAccountMatches(cloudflareBase(accountId), value);
+    if (ok) return { provider: ensureCloudflareProvider(accountId, hint) };
+  }
+  try {
+    const c = await fetchJson(upstreamUrl(KNOWN.cohere.baseUrl, '/models'), { method: 'GET', headers: { Authorization: 'Bearer ' + value }, timeout: 30000 });
+    if (c.status >= 200 && c.status < 300) return { provider: ensureProvider('cohere', KNOWN.cohere.baseUrl, KNOWN.cohere.models[0]) };
+  } catch {}
+  try {
+    const v = await fetchJson('https://api.cloudflare.com/client/v4/user/tokens/verify', { method: 'GET', headers: { Authorization: 'Bearer ' + value }, timeout: 30000 });
+    if (v.status >= 200 && v.status < 300 && v.json && v.json.success) {
+      for (const p of cfg.providers.filter(x => x.id.startsWith('cloudflare') && x.baseUrl)) {
+        if (await cloudflareAccountMatches(p.baseUrl, value)) return { provider: p };
+      }
+      throw new Error('这是 Cloudflare Key，但没匹配到账号：请在 A 列名字里带上 Cloudflare 账号 ID');
+    }
+  } catch (e) { if (/Cloudflare Key/.test(e.message)) throw e; }
+  throw new Error('没识别出这把 Key 属于哪家公司');
+}
+async function addKeyAuto(key, label, source) {
+  const value = cleanKeyValue(key);
+  if (!value) throw new Error('请先粘贴 Key');
+  for (const p of cfg.providers) {
+    const existing = p.keys.find(k => k.value === value);
+    if (existing) { if (label) existing.label = label; existing.source = source || existing.source || 'auto'; saveConfig(); return { updated: true, providerId: p.id, providerName: p.name, keyId: existing.id }; }
+  }
+  const found = await detectKeyProvider(value, label);
+  const p = found.provider;
+  const cat = catalogFor(p.id);
+  if (cat && !p.models.length) { p.models = [cat.models[0]]; if (!cfg.routes.some(r => r.provider === p.id && r.model === cat.models[0])) cfg.routes.push({ provider: p.id, model: cat.models[0], enabled: true }); }
+  const k = { id: id('key'), label: label || (p.name + ' Key ' + (p.keys.length + 1)), value, enabled: true, priority: p.keys.length + 1, source: source || 'auto', state: {} };
+  p.keys.push(k); saveConfig();
+  return { imported: true, providerId: p.id, providerName: p.name, keyId: k.id };
+}
 async function importSheet(url) {
   const csvUrl = sheetCsvUrl(url);
   if (!/^https:\/\//i.test(csvUrl)) throw new Error('只支持 https 表格链接');
@@ -204,22 +276,36 @@ async function importSheet(url) {
   const rows = parseCsv(got.text);
   if (rows.length < 2) throw new Error('表格里没有数据行');
   const headers = rows[0].map(h => String(h).trim());
-  let imported = 0, updated = 0, skipped = 0;
+  const normHeaders = headers.map(h => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const legacy = normHeaders.includes('provider') && (normHeaders.includes('key') || normHeaders.includes('apikey'));
+  let imported = 0, updated = 0, skipped = 0; const details = [];
+  let rowNo = 1;
   for (const cells of rows.slice(1)) {
-    const row = {}; headers.forEach((h, i) => row[h] = cells[i] || '');
-    const key = pick(row, ['key', 'apikey', 'api', 'token', 'secret']);
-    const provider = pick(row, ['provider', 'platform', 'vendor', 'service']);
-    const model = pick(row, ['model', 'modelid']);
-    const baseUrl = pick(row, ['baseurl', 'base', 'url', 'endpoint']);
-    const label = pick(row, ['label', 'name', 'note', 'remark']);
-    if (!key || !provider) { skipped++; continue; }
-    const p = ensureProvider(provider, baseUrl, model);
-    const existing = p.keys.find(k => k.value === key);
-    if (existing) { existing.label = label || existing.label; existing.source = 'sheet'; updated++; }
-    else { p.keys.push({ id: id('key'), label: label || (p.name + ' Key ' + (p.keys.length + 1)), value: key, enabled: true, priority: p.keys.length + 1, source: 'sheet', state: {} }); imported++; }
+    rowNo++;
+    try {
+      if (legacy) {
+        const row = {}; headers.forEach((h, i) => row[h] = cells[i] || '');
+        const key = cleanKeyValue(pick(row, ['key', 'apikey', 'api', 'token', 'secret']));
+        const provider = pick(row, ['provider', 'platform', 'vendor', 'service']);
+        const model = pick(row, ['model', 'modelid']);
+        const baseUrl = pick(row, ['baseurl', 'base', 'url', 'endpoint']);
+        const label = pick(row, ['label', 'name', 'note', 'remark']);
+        if (!key || !provider) { skipped++; continue; }
+        const p = ensureProvider(provider, baseUrl, model);
+        const existing = p.keys.find(k => k.value === key);
+        if (existing) { existing.label = label || existing.label; existing.source = 'sheet'; updated++; }
+        else { p.keys.push({ id: id('key'), label: label || (p.name + ' Key ' + (p.keys.length + 1)), value: key, enabled: true, priority: p.keys.length + 1, source: 'sheet', state: {} }); imported++; }
+      } else {
+        const label = String(cells[0] || '').trim();
+        const key = cleanKeyValue(cells[1] || '');
+        if (!key) { skipped++; continue; }
+        const r = await addKeyAuto(key, label, 'sheet');
+        if (r.imported) imported++; else updated++;
+      }
+    } catch (e) { skipped++; if (details.length < 8) details.push('第 ' + rowNo + ' 行：' + e.message); }
   }
   cfg.sheetUrl = url; saveConfig();
-  return { imported, updated, skipped, totalRows: rows.length - 1 };
+  return { imported, updated, skipped, totalRows: rows.length - 1, details };
 }
 function candidates() {
   const list = [];
@@ -291,8 +377,14 @@ function publicState() {
   const byDay = {};
   for (const e of stats.usage) { const d = String(e.ts || '').slice(0, 10); if (!d) continue; byDay[d] = byDay[d] || { date: d, calls: 0, ok: 0, fail: 0, tokens: 0 }; byDay[d].calls++; if (e.ok) byDay[d].ok++; else byDay[d].fail++; byDay[d].tokens += (e.promptTokens || 0) + (e.completionTokens || 0); }
   const history = Object.values(byDay).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30);
+  const modelCatalog = MODEL_CATALOG.map(f => {
+    const members = cfg.providers.filter(p => f.match(p.id));
+    const selected = [...new Set(members.flatMap(p => p.models || []))];
+    const options = [...new Set([...f.models, ...selected])].map(mid => ({ id: mid, selected: selected.includes(mid) }));
+    return { key: f.key, label: f.label, providerIds: members.map(p => p.id), models: selected, options };
+  }).filter(f => f.providerIds.length);
   return {
-    ok: true, version: 4, startedAt: server && server.startedAt, port: cfg.port, routingMode: cfg.routingMode,
+    ok: true, version: 4, appVersion, startedAt: server && server.startedAt, port: cfg.port, routingMode: cfg.routingMode, modelCatalog,
     externalAccess: !!cfg.externalAccess, hasGatewayToken: !!cfg.gatewayToken, gatewayToken: cfg.gatewayToken || '', sheetUrl: cfg.sheetUrl || '', sheetAutoSync: !!cfg.sheetAutoSync, fixedUrl: cfg.fixedUrl || '',
     totals: { todayCalls: stats.totalToday, todayOk: stats.okToday, todayTokens: stats.tokensToday, avgLatency: stats.avgLatency, successRate: stats.totalToday ? Math.round(stats.okToday * 100 / stats.totalToday) : 100 },
     providers, routes: cfg.routes, recent, history, quotaSummary,
@@ -406,15 +498,38 @@ async function testKey(providerId, keyId) {
   logUsage({ ts: nowIso(), provider: p.id, model, keyId: k.id, status: r.status, ok: r.status >= 200 && r.status < 300, latencyMs, promptTokens: (r.json && r.json.usage && r.json.usage.prompt_tokens) || 0, completionTokens: (r.json && r.json.usage && r.json.usage.completion_tokens) || 0, test: true });
   return { status: r.status, ok: r.status >= 200 && r.status < 300, latencyMs };
 }
-let balancedCursor = 0;
+const balanceState = new Map();
+function candidateWeight(c, pool, stats) {
+  const fam = familyOfProviderId(c.provider.id);
+  const base = { nvidia: 50, vertex: 20, cohere: 15, cloudflare: 15 }[fam] || 10;
+  const famCount = Math.max(1, pool.filter(x => familyOfProviderId(x.provider.id) === fam).length);
+  let quota = 1;
+  if (fam === 'cloudflare') { const used = Math.round((stats.byProvider[c.provider.id] || {}).neurons || 0); quota = Math.max(0.05, Math.min(1, (10000 - used) / 10000)); }
+  else if (fam === 'cohere') { const used = (stats.byKey[c.key.id] || {}).monthCalls || 0; quota = Math.max(0.1, Math.min(1, (1000 - used) / 1000)); }
+  else if (fam === 'vertex') quota = 0.85;
+  const st = c.key.state || {}; let health = 1;
+  if (st.lastStatus === 401 || st.lastStatus === 403) health = 0.05;
+  else if (st.lastStatus === 0 || st.lastStatus >= 500) health = 0.5;
+  const ks = stats.byKey[c.key.id] || {}; const avg = ks.latencyCount ? ks.latencySum / ks.latencyCount : 0;
+  if (avg > 60000) health *= 0.5; else if (avg > 30000) health *= 0.7;
+  return Math.max(0.01, (base / famCount) * quota * health);
+}
 function orderedCandidates() {
   const list = candidates(); const stats = usageStats(); const now = Date.now();
   const healthy = list.filter(c => { const until = c.key.state && c.key.state.cooldownUntil; return !(until && new Date(until).getTime() > now); });
   const pool = healthy.length ? healthy : list;
   if (cfg.routingMode === 'balanced') {
     if (!pool.length) return pool;
-    const start = balancedCursor++ % pool.length;
-    return pool.slice(start).concat(pool.slice(0, start));
+    let total = 0; let picked = null; let pickedScore = -Infinity;
+    for (const c of pool) {
+      const key = c.provider.id + '|' + c.key.id + '|' + c.model;
+      const w = candidateWeight(c, pool, stats); total += w;
+      const cur = (balanceState.get(key) || 0) + w; balanceState.set(key, cur);
+      if (cur > pickedScore) { pickedScore = cur; picked = c; }
+    }
+    const pickedKey = picked.provider.id + '|' + picked.key.id + '|' + picked.model;
+    balanceState.set(pickedKey, (balanceState.get(pickedKey) || 0) - total);
+    return [picked, ...pool.filter(c => c !== picked)];
   }
   return pool;
 }
@@ -537,6 +652,7 @@ function start(options = {}) {
         if (b.action === 'addProvider') { ensureProvider(b.providerId || b.provider || 'custom', b.baseUrl || '', b.model || ''); saveConfig(); sendJson(res, 200, { ok: true }); return; }
         if (b.action === 'deleteProvider') { cfg.providers = cfg.providers.filter(x => x.id !== b.providerId); cfg.routes = cfg.routes.filter(r => r.provider !== b.providerId); saveConfig(); sendJson(res, 200, { ok: true }); return; }
         if (b.action === 'toggle') { const k = keyById(b.providerId, b.keyId); if (k) k.enabled = !!b.enabled; saveConfig(); sendJson(res, 200, { ok: true }); return; }
+        if (b.action === 'auto' || (b.value && !b.providerId && !b.provider)) { try { const r = await addKeyAuto(b.value, b.label || '', 'auto'); sendJson(res, 200, Object.assign({ ok: true }, r)); } catch (e) { sendJson(res, 400, { error: { message: e.message } }); } return; }
         const p = ensureProvider(b.providerId || b.provider || 'custom', b.baseUrl || '', b.model || '');
         if (b.keyId) { const k = keyById(p.id, b.keyId); if (k) { if (b.value) k.value = b.value; k.label = b.label || k.label; k.enabled = b.enabled !== false; } }
         else p.keys.push({ id: id('key'), label: b.label || (p.name + ' Key ' + (p.keys.length + 1)), value: b.value || '', enabled: b.enabled !== false, priority: p.keys.length + 1, source: 'manual', state: {} });
