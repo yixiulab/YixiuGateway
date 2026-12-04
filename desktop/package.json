@@ -27,6 +27,6 @@
     "dist": "electron-builder --win portable --x64",
     "start": "electron ."
   },
-  "version": "4.1.32",
+  "version": "4.1.33",
   "productName": "Gateway"
 }
