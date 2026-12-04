@@ -160,7 +160,7 @@ function fetchJson(url, options = {}) {
     const u = new URL(url);
     const lib = u.protocol === 'http:' ? http : https;
     const body = options.body ? JSON.stringify(options.body) : null;
-    const req = lib.request(u, { method: options.method || 'GET', headers: Object.assign({ 'Content-Type': 'application/json' }, options.headers || {}, body ? { 'Content-Length': Buffer.byteLength(body) } : {}), timeout: options.timeout || 120000 }, res => {
+    const req = lib.request(u, { method: options.method || 'GET', headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, options.headers || {}, body ? { 'Content-Length': Buffer.byteLength(body) } : {}), timeout: options.timeout || 120000 }, res => {
       let d = ''; res.on('data', c => d += c); res.on('end', () => { let parsed = null; try { parsed = JSON.parse(d); } catch {} resolve({ status: res.statusCode, headers: res.headers, text: d, json: parsed }); });
     });
     req.on('timeout', () => req.destroy(new Error('timeout')));
@@ -244,6 +244,10 @@ async function detectKeyProvider(key, label) {
   if (/^gsk_/i.test(value)) return { provider: ensureProvider('groq', KNOWN.groq.baseUrl, '') };
   const accountId = parseAccountId(hint);
   if (accountId) {
+    try {
+      const v = await fetchJson('https://api.cloudflare.com/client/v4/user/tokens/verify', { method: 'GET', headers: { Authorization: 'Bearer ' + value }, timeout: 30000 });
+      if (v.status >= 200 && v.status < 300 && v.json && v.json.success) return { provider: ensureCloudflareProvider(accountId, hint) };
+    } catch {}
     const ok = await cloudflareAccountMatches(cloudflareBase(accountId), value);
     if (ok) return { provider: ensureCloudflareProvider(accountId, hint) };
   }
