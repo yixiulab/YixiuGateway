@@ -39,3 +39,39 @@ body.dark .tunnel-doc ol{color:#d7e3f2}
 .card span{font-size:15px;font-weight:750}
 .card strong{font-size:38px;margin:10px 0 6px;line-height:1.05}
 .card small{font-size:13px}
+/* v4.1.33 cover-style redesign */
+body{background:#eef3f9}
+.sidebar{background:linear-gradient(180deg,#0a1a2e,#0d2138);border-right:0;color:#e8f1fb}
+.brand strong{font-size:24px;color:#fff}
+.brand small{color:#9db4cc}
+.logo{width:52px;height:52px;border-radius:16px;font-size:27px;background:linear-gradient(135deg,#0e7c86,#12a5b8)}
+.nav{background:#22344c;color:#e8f1fb;padding:15px 16px;font-size:16px;border-radius:14px;margin:7px 0}
+.nav:hover{background:#2b425f}
+.nav.active{background:linear-gradient(135deg,#0e7c86,#0b5fa5);color:#fff}
+.side-card{background:#12283f;border-color:#22344c;color:#e8f1fb}
+.side-card .muted{color:#9db4cc}
+.side-foot{color:#7d93ad}
+.topbar h1{font-size:34px}
+.panel h2{font-size:24px}
+.panel{border-radius:22px;padding:24px}
+.fam-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-top:14px}
+.famCard{border:1px solid #e3ecf6;border-radius:18px;padding:18px;background:#fff;box-shadow:0 8px 22px rgba(20,40,80,.05)}
+.famBrand{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.famBrand strong{font-size:20px}
+.famLabel{margin:0 0 6px}
+.famSelect{font-size:15px;padding:12px}
+.brand-mark{display:inline-grid;place-items:center;width:42px;height:42px;border-radius:12px;color:#fff;font-weight:900;font-size:17px;flex:0 0 auto}
+.brand-mark.nvidia{background:#76b900}
+.brand-mark.cohere{background:#0e7c86}
+.brand-mark.cloudflare{background:#f48120}
+.brand-mark.vertex{background:linear-gradient(135deg,#4285f4,#9b72cb,#d96570)}
+.brand-mark.gemini{background:linear-gradient(135deg,#4285f4,#12a5b8)}
+.add-panel{background:linear-gradient(180deg,#eaf3ff,#f7fbff);border-color:#bcd7f7}
+.add-panel .add-key-row input{font-size:16px;padding:14px}
+.add-panel .btn{font-size:16px;padding:14px 20px}
+.provider{border-radius:20px;padding:20px}
+.provider h3{font-size:21px}
+.tutorial-card h3{font-size:19px}
+body.dark .sidebar{background:linear-gradient(180deg,#0a1a2e,#0d2138)}
+body.dark .famCard{background:#101c2f;border-color:#24344d}
+body.dark .add-panel{background:#0e2238;border-color:#2c4a6b}
