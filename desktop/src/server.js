@@ -29,7 +29,8 @@ const MODEL_CATALOG = [
   { key: 'nvidia', label: 'NVIDIA', match: id => id === 'nvidia', models: ['nvidia/nemotron-3.5-super-vl-120b-a12b'] },
   { key: 'cohere', label: 'Cohere', match: id => id === 'cohere', models: ['command-a-03-2025'] },
   { key: 'cloudflare', label: 'Cloudflare（全部账号）', match: id => id.startsWith('cloudflare'), models: ['@cf/openai/gpt-oss-20b', '@cf/meta/llama-4-scout-17b-16e-instruct'] },
-  { key: 'vertex', label: 'Vertex AI', match: id => id === 'vertex', models: ['gemini-3.1-flash-lite'] }
+  { key: 'vertex', label: 'Vertex AI', match: id => id === 'vertex', models: ['gemini-3.1-flash-lite'] },
+  { key: 'gemini', label: 'Gemini（AI Studio 免费）', match: id => id === 'gemini', models: ['gemini-3.1-flash-lite'] }
 ];
 function familyOfProviderId(pid) { const f = MODEL_CATALOG.find(x => x.match(String(pid || ''))); return f ? f.key : String(pid || ''); }
 function catalogFor(pid) { return MODEL_CATALOG.find(x => x.match(String(pid || ''))) || null; }
@@ -77,13 +78,15 @@ function defaultConfig() {
       { id: 'nvidia', name: 'NVIDIA', baseUrl: KNOWN.nvidia.baseUrl, enabled: true, models: KNOWN.nvidia.models.slice(), keys: [] },
       { id: 'cohere', name: 'Cohere', baseUrl: KNOWN.cohere.baseUrl, enabled: true, models: KNOWN.cohere.models.slice(), keys: [] },
       { id: 'cloudflare', name: 'Cloudflare', baseUrl: '', enabled: true, models: ['@cf/openai/gpt-oss-20b'], keys: [] },
-      { id: 'vertex', name: 'Vertex AI', baseUrl: KNOWN.vertex.baseUrl, enabled: true, models: KNOWN.vertex.models.slice(), keys: [] }
+      { id: 'vertex', name: 'Vertex AI', baseUrl: KNOWN.vertex.baseUrl, enabled: true, models: KNOWN.vertex.models.slice(), keys: [] },
+      { id: 'gemini', name: 'Gemini', baseUrl: KNOWN.gemini.baseUrl, enabled: true, models: KNOWN.gemini.models.slice(), keys: [] }
     ],
     routes: [
       { provider: 'nvidia', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', enabled: true },
       { provider: 'cohere', model: 'command-a-03-2025', enabled: true },
       { provider: 'cloudflare', model: '@cf/openai/gpt-oss-20b', enabled: true },
-      { provider: 'vertex', model: 'gemini-3.1-flash-lite', enabled: true }
+      { provider: 'vertex', model: 'gemini-3.1-flash-lite', enabled: true },
+      { provider: 'gemini', model: 'gemini-3.1-flash-lite', enabled: true }
     ]
   };
 }
@@ -229,7 +232,13 @@ async function detectKeyProvider(key, label) {
   const hint = String(label || '');
   if (!value) throw new Error('Key 为空');
   if (/^nvapi-/i.test(value)) return { provider: ensureProvider('nvidia', KNOWN.nvidia.baseUrl, KNOWN.nvidia.models[0]) };
-  if (/^AQ\./.test(value)) return { provider: ensureProvider('vertex', KNOWN.vertex.baseUrl, KNOWN.vertex.models[0]) };
+  if (/^AQ\./.test(value)) {
+    try {
+      const g = await fetchJson('https://generativelanguage.googleapis.com/v1beta/models', { method: 'GET', headers: { 'x-goog-api-key': value }, timeout: 30000 });
+      if (g.status >= 200 && g.status < 300) return { provider: ensureProvider('gemini', KNOWN.gemini.baseUrl, KNOWN.gemini.models[0]) };
+    } catch {}
+    return { provider: ensureProvider('vertex', KNOWN.vertex.baseUrl, KNOWN.vertex.models[0]) };
+  }
   if (/^AIza/.test(value)) return { provider: ensureProvider('gemini', KNOWN.gemini.baseUrl, KNOWN.gemini.models[0]) };
   if (/^sk-or-/i.test(value)) return { provider: ensureProvider('openrouter', KNOWN.openrouter.baseUrl, KNOWN.openrouter.models[0]) };
   if (/^gsk_/i.test(value)) return { provider: ensureProvider('groq', KNOWN.groq.baseUrl, '') };
@@ -501,12 +510,13 @@ async function testKey(providerId, keyId) {
 const balanceState = new Map();
 function candidateWeight(c, pool, stats) {
   const fam = familyOfProviderId(c.provider.id);
-  const base = { nvidia: 50, vertex: 20, cohere: 15, cloudflare: 15 }[fam] || 10;
+  const base = { nvidia: 50, vertex: 20, gemini: 20, cohere: 15, cloudflare: 15 }[fam] || 10;
   const famCount = Math.max(1, pool.filter(x => familyOfProviderId(x.provider.id) === fam).length);
   let quota = 1;
   if (fam === 'cloudflare') { const used = Math.round((stats.byProvider[c.provider.id] || {}).neurons || 0); quota = Math.max(0.05, Math.min(1, (10000 - used) / 10000)); }
   else if (fam === 'cohere') { const used = (stats.byKey[c.key.id] || {}).monthCalls || 0; quota = Math.max(0.1, Math.min(1, (1000 - used) / 1000)); }
   else if (fam === 'vertex') quota = 0.85;
+  else if (fam === 'gemini') quota = 0.9;
   const st = c.key.state || {}; let health = 1;
   if (st.lastStatus === 401 || st.lastStatus === 403) health = 0.05;
   else if (st.lastStatus === 0 || st.lastStatus >= 500) health = 0.5;
