@@ -34,3 +34,8 @@ body.dark .mode-desc{color:#9fb0c3}
 body.dark .mode-bar,body.dark .tutorial-card,body.dark .tunnel-doc{background:#101c2f;border-color:#24344d}
 body.dark .tunnel-doc ol{color:#d7e3f2}
 @media(max-width:1050px){.tutorial-grid{grid-template-columns:1fr}.mode-bar{align-items:flex-start;flex-direction:column}.add-key-row{grid-template-columns:1fr}}
+.cards{gap:16px}
+.card{padding:22px 20px}
+.card span{font-size:15px;font-weight:750}
+.card strong{font-size:38px;margin:10px 0 6px;line-height:1.05}
+.card small{font-size:13px}
