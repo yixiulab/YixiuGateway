@@ -64,7 +64,8 @@ function renderProviders(){
   for(const p of state.providers){
     if(p.id.startsWith('cloudflare')&&!cfHeadDone){ cfHeadDone=true; const h=document.createElement('div'); h.style.marginTop='18px'; h.innerHTML='<strong style="font-size:17px">Cloudflare（多个账号）</strong><div class="muted">每个账号的调用地址不同，Key 只能配自己的账号，所以分开列；模型已按全局统一。</div>'; wrap.appendChild(h); }
     const div=document.createElement('div'); div.className='provider'; div.dataset.providerId=p.id;
-    div.innerHTML=`<div class="provider-top"><div style="display:flex;gap:10px;align-items:flex-start"><span class="dragHandle" draggable="true" title="按住拖动调整供应商顺序">☰</span><div><h3>${esc(p.name)}</h3><div class="models">${esc(p.models.join(' · '))}</div><div class="muted">今日 ${fmt(p.today.calls)} 次 · Tokens ${fmt(p.today.tokens)} · 顺序模式可拖动 Key 行调整先后</div></div></div><span class="pill ${p.keys.some(k=>k.status.code==='ok')?'green':'gray'}">${p.keys.length} 个 Key</span>${p.keys.length?'':'<button class="btn danger small delProvider">删除供应商</button>'}</div>`;
+    const pmk=p.id.startsWith('cloudflare')?['CF','cloudflare']:p.id==='nvidia'?['N','nvidia']:p.id==='cohere'?['C','cohere']:p.id==='vertex'?['V','vertex']:['G','gemini'];
+    div.innerHTML=`<div class="provider-top"><div style="display:flex;gap:12px;align-items:flex-start"><span class="brand-mark ${pmk[1]}">${pmk[0]}</span><span class="dragHandle" draggable="true" title="按住拖动调整供应商顺序">☰</span><div><h3>${esc(p.name)}</h3><div class="models">${esc(p.models.join(' · '))}</div><div class="muted">今日 ${fmt(p.today.calls)} 次 · Tokens ${fmt(p.today.tokens)} · 顺序模式可拖动 Key 行调整先后</div></div></div><span class="pill ${p.keys.some(k=>k.status.code==='ok')?'green':'gray'}">${p.keys.length} 个 Key</span>${p.keys.length?'':'<button class="btn danger small delProvider">删除供应商</button>'}</div>`;
     const handle=div.querySelector('.dragHandle'); handle.addEventListener('dragstart', e=>{ div.classList.add('dragging'); e.dataTransfer.effectAllowed='move'; }); handle.addEventListener('dragend', async ()=>{ div.classList.remove('dragging'); await saveProviderOrder(wrap); }); div.addEventListener('dragover', e=>{ e.preventDefault(); const dragging=wrap.querySelector('.provider.dragging'); if(dragging&&dragging!==div){ const rect=div.getBoundingClientRect(); const after=(e.clientY-rect.top)>rect.height/2; wrap.insertBefore(dragging, after?div.nextSibling:div); } });
     const dp=div.querySelector('.delProvider'); if(dp) dp.addEventListener('click', async ()=>{ if(!confirm('删除这个供应商？')) return; await api('/api/keys',{action:'deleteProvider',providerId:p.id}); toast('供应商已删除'); load(); });
     const table=document.createElement('table');
@@ -93,13 +94,14 @@ function renderGlobalModels(){
   const families=state.modelCatalog||[];
   const sig=JSON.stringify(families.map(f=>[f.key,f.providerIds,f.models,f.options.map(o=>o.id)]));
   if(sig===globalModelsSignature) return; globalModelsSignature=sig;
-  wrap.innerHTML='<strong style="font-size:17px">全局模型选择</strong><div class="muted">模型清单由软件更新维护；按类别勾选，一次应用到该类别全部账号。</div>';
+  wrap.innerHTML='';
+  const marks={nvidia:['N','nvidia'],cohere:['C','cohere'],cloudflare:['CF','cloudflare'],vertex:['V','vertex'],gemini:['G','gemini']};
   for(const f of families){
     const div=document.createElement('div'); div.className='famCard';
-    div.innerHTML=`<div class="famHead"><strong>${esc(f.label)}</strong><span class="muted">当前：${esc((f.models||[]).join(' · ')||'未选择')}</span></div><div class="famPanel"></div>`;
-    const panel=div.querySelector('.famPanel');
-    panel.innerHTML=(f.options||[]).map(m=>`<label class="modelItem"><input type="checkbox" value="${esc(m.id)}" ${m.selected?'checked':''}><span class="modelName">${esc(m.id)}</span></label>`).join('')+'<div style="margin-top:10px"><button class="btn primary famSave">保存到全部账号</button></div>';
-    panel.querySelector('.famSave').addEventListener('click', async ()=>{ const models=[...panel.querySelectorAll('input:checked')].map(x=>x.value); if(!models.length){ toast('至少选一个模型'); return; } for(const pid of f.providerIds){ await api('/api/models/apply',{providerId:pid,models}); } toast(f.label+' 模型已保存'); globalModelsSignature=''; load(); });
+    const mk=marks[f.key]||['G','gemini'];
+    const current=(f.models&&f.models[0])||((f.options||[])[0]||{}).id||'';
+    div.innerHTML=`<div class="famBrand"><span class="brand-mark ${mk[1]}">${mk[0]}</span><strong>${esc(f.label)}</strong></div><label class="famLabel">当前模型</label><select class="famSelect">${(f.options||[]).map(m=>`<option value="${esc(m.id)}" ${m.id===current?'selected':''}>${esc(m.id)}</option>`).join('')}</select>`;
+    div.querySelector('.famSelect').addEventListener('change', async e=>{ const models=[e.target.value]; for(const pid of f.providerIds){ await api('/api/models/apply',{providerId:pid,models}); } toast(f.label+' 模型已切换'); globalModelsSignature=''; load(); });
     wrap.appendChild(div);
   }
 }
@@ -130,7 +132,7 @@ function renderRecent(){
 }
 document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>{ document.querySelectorAll('.nav').forEach(x=>x.classList.remove('active')); b.classList.add('active'); $('pageTitle').textContent=b.textContent; document.getElementById(b.dataset.target).scrollIntoView({behavior:'smooth',block:'start'}); });
 $('topTunnel').onclick=()=>document.getElementById('tunnel').scrollIntoView({behavior:'smooth'});
-$('addFocus').onclick=()=>$('newKey').focus();
+$('addFocus').onclick=()=>{ document.getElementById('overview').scrollIntoView({behavior:'smooth',block:'start'}); setTimeout(()=>$('newKey').focus(),350); };
 $('refreshBtn').onclick=load;
 document.querySelectorAll('.modeBtn').forEach(b=>b.onclick=async()=>{ await api('/api/routing',{mode:b.dataset.mode}); toast(b.dataset.mode==='balanced'?'已切换智能均衡':'已切换顺序模式'); load(); });
 
