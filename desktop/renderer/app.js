@@ -63,15 +63,16 @@ function renderCompanyCards(){
   const groups=[]; const byKey={};
   for(const p of state.providers){
     const fam=p.id.startsWith('cloudflare')?'cloudflare':p.id;
-    if(!byKey[fam]){ byKey[fam]={fam,name:fam==='cloudflare'?'Cloudflare':p.name,keys:0,calls:0,ok:false}; groups.push(byKey[fam]); }
-    const g=byKey[fam]; g.keys+=p.keys.length; g.calls+=(p.today.calls||0); if(p.keys.some(k=>k.status.code==='ok')) g.ok=true;
+    if(!byKey[fam]){ byKey[fam]={fam,name:fam==='cloudflare'?'Cloudflare':p.name,keys:0,calls:0,ok:false,items:[]}; groups.push(byKey[fam]); }
+    const g=byKey[fam]; g.keys+=p.keys.length; g.calls+=(p.today.calls||0); if(p.keys.some(k=>k.status.code==='ok')) g.ok=true; for(const k of p.keys) g.items.push({pid:p.id,keyId:k.id,enabled:k.enabled});
   }
   const marks={nvidia:['N','nvidia'],cohere:['C','cohere'],cloudflare:['CF','cloudflare'],vertex:['V','vertex'],gemini:['G','gemini']};
   for(const g of groups){
     const m=marks[g.fam]||['G','gemini'];
     const d=document.createElement('div'); d.className='company-card';
-    d.innerHTML=`<div class="company-head"><span class="brand-mark ${m[1]}">${m[0]}</span><strong>${esc(g.name)}</strong><span class="pill ${g.ok?'green':'gray'}"><span class="dot"></span>${g.ok?'已连接':'未连接'}</span></div><div class="company-stats"><div><span>Key 数量</span><strong>${fmt(g.keys)}</strong></div><div><span>今日调用</span><strong>${fmt(g.calls)}</strong></div></div><button class="btn soft manageBtn">去 Key 池管理</button>`;
-    d.querySelector('.manageBtn').addEventListener('click',()=>showSection('keys'));
+    const on=g.items.some(x=>x.enabled);
+    d.innerHTML=`<div class="company-head"><span class="brand-mark ${m[1]}">${m[0]}</span><strong>${esc(g.name)}</strong><span class="pill ${g.ok?'green':'gray'}"><span class="dot"></span>${g.ok?'已连接':'未连接'}</span></div><div class="company-stats"><div><span>Key 数量</span><strong>${fmt(g.keys)}</strong></div><div><span>今日调用</span><strong>${fmt(g.calls)}</strong></div></div><div class="company-switch"><span>${on?'已启动':'已停止'}</span><label class="switch"><input type="checkbox" ${on?'checked':''}><span class="slider"></span></label></div>`;
+    d.querySelector('input').addEventListener('change', async e=>{ const v=e.target.checked; for(const it of g.items){ await api('/api/keys',{action:'toggle',providerId:it.pid,keyId:it.keyId,enabled:v}); } toast(g.name+(v?' 已启动':' 已停止')); load(); });
     wrap.appendChild(d);
   }
 }
