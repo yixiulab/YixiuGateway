@@ -13,6 +13,7 @@
     <button class="nav active" data-target="overview">总览</button>
     <button class="nav" data-target="api">API 服务</button>
     <button class="nav" data-target="keys">Key 池</button>
+    <button class="nav" data-target="tutorial">注册教程</button>
     <button class="nav" data-target="tunnel">Cloudflare 隧道</button>
     <button class="nav" data-target="sheet">表格导入</button>
     <button class="nav" data-target="logs">请求日志</button>
@@ -22,7 +23,7 @@
       <div class="muted">本机端口 3427</div>
       <div class="muted" id="sideKeys">Key 0 个</div>
     </div>
-    <div class="side-foot">v4.1.28 · Windows 便携版</div>
+    <div class="side-foot" id="versionText">Windows 便携版</div>
   </aside>
 
   <main class="main">
@@ -54,7 +55,7 @@
         <article class="card"><span>外网状态</span><strong id="tunnelState">未启动</strong><small id="tunnelUrl">本地模式</small></article>
       </div>
       <div class="panel quota-panel">
-        <div class="panel-head"><div><h2>额度与资源</h2><p>额度为估算值，官方余量以各站控制台为准。当前调度：<strong id="modeLabel">顺序模式</strong></p></div><div class="segmented"><button data-mode="sequential" class="modeBtn">顺序模式</button><button data-mode="balanced" class="modeBtn">均衡模式</button></div></div>
+        <div class="panel-head"><div><h2>额度与资源</h2><p>额度为估算值，官方余量以各站控制台为准。当前调度：<strong id="modeLabel">顺序模式</strong></p><p class="mode-desc" id="modeDesc">顺序模式：主力优先，失败才切换。</p></div><div class="segmented mode-switch"><button data-mode="sequential" class="modeBtn">顺序模式</button><button data-mode="balanced" class="modeBtn">智能均衡</button></div></div>
         <div id="quotaList" class="quota-list"></div>
       </div>
     </section>
@@ -75,19 +76,27 @@
     <section id="keys" class="section">
       <div class="panel">
         <div class="panel-head"><div><h2>Key 池</h2><p>同一个模型可以放多个 Key；可测试、停用、删除。</p></div><button id="addFocus" class="btn primary">添加 Key</button></div>
+        <div class="mode-bar"><div><strong>调度模式</strong><span class="mode-desc" id="modeDescKeys">顺序模式：主力优先，失败才切换。</span></div><div class="segmented mode-switch"><button data-mode="sequential" class="modeBtn">顺序模式</button><button data-mode="balanced" class="modeBtn">智能均衡</button></div></div>
         <div id="globalModels" style="margin-bottom:12px"></div>
         <div id="providers"></div>
       </div>
       <div class="panel form-panel">
         <h2>添加 Key</h2>
-        <div class="form-grid">
-          <label>供应商<input id="newProvider" list="providerList" value="nvidia" placeholder="可选择，也可输入新供应商"><datalist id="providerList"></datalist></label>
-          <label>模型<input id="newModel" placeholder="例如 nvidia/nemotron-3.5-super-vl-120b-a12b"></label>
-          <label>接口地址<input id="newBase" placeholder="可留空，使用默认地址"></label>
-          <label>备注<input id="newLabel" placeholder="例如 主力 Key"></label>
-          <label class="span2">Key<input id="newKey" type="password" placeholder="粘贴 Key，只保存在本机"></label>
+        <p class="hint">只粘贴 Key 就行，软件会自动识别公司并加入对应 Key 池。Cloudflare 新账号如无法匹配，会提示补账号 ID。</p>
+        <div class="add-key-row"><input id="newKey" type="password" placeholder="粘贴 Key，自动识别公司"><button id="addKeyBtn" class="btn primary">识别并添加</button></div>
+        <div class="result" id="addResult">Key 只保存在本机。</div>
+      </div>
+    </section>
+
+    <section id="tutorial" class="section">
+      <div class="panel">
+        <div class="panel-head"><div><h2>注册教程</h2><p>注册后复制 Key，回到 Key 池粘贴即可。验证码和手机验证需本人完成。</p></div></div>
+        <div class="tutorial-grid">
+          <article class="tutorial-card"><h3>NVIDIA</h3><p>注册后完成手机验证，在 API Keys 页面生成 Key。免费档约 40 次/分钟。</p><div class="row"><a class="btn primary" href="https://build.nvidia.com/settings/api-keys" target="_blank" rel="noopener">注册并获取免费 Key</a><a class="btn soft" href="https://docs.api.nvidia.com/nim/reference/llm-apis" target="_blank" rel="noopener">接口文档</a></div></article>
+          <article class="tutorial-card"><h3>Cohere</h3><p>注册后控制台会自动生成 Trial key。免费试用每月 1,000 次。</p><div class="row"><a class="btn primary" href="https://dashboard.cohere.com/api-keys" target="_blank" rel="noopener">注册并获取免费 Key</a><a class="btn soft" href="https://docs.cohere.com/reference/about" target="_blank" rel="noopener">接口文档</a></div></article>
+          <article class="tutorial-card"><h3>Cloudflare</h3><p>进 Workers AI 创建 API Token，并记下 Account ID。免费档每天 10,000 Neurons。</p><div class="row"><a class="btn primary" href="https://dash.cloudflare.com/?to=/:account/ai/workers-ai" target="_blank" rel="noopener">注册并获取免费 Key</a><a class="btn soft" href="https://developers.cloudflare.com/workers-ai/" target="_blank" rel="noopener">接口文档</a></div></article>
+          <article class="tutorial-card"><h3>Vertex AI</h3><p>在 Google Cloud Vertex AI 创建 Express API Key。额度以控制台试用金为准。</p><div class="row"><a class="btn primary" href="https://console.cloud.google.com/vertex-ai" target="_blank" rel="noopener">注册并获取免费 Key</a><a class="btn soft" href="https://cloud.google.com/vertex-ai/generative-ai/docs/start/api-keys" target="_blank" rel="noopener">接口文档</a></div></article>
         </div>
-        <div class="row"><button id="addKeyBtn" class="btn primary">保存 Key</button><button id="addProviderBtn" class="btn soft">新增供应商</button><button id="deleteProviderBtn" class="btn danger">删除供应商</button></div><div class="result">供应商可直接输入新名称新增；删除供应商会同时删除它的 Key 和路由。</div>
       </div>
     </section>
 
@@ -95,16 +104,26 @@
       <div class="panel tunnel-panel">
         <div class="panel-head"><div><h2>Cloudflare 隧道</h2><p>不用域名、不用开路由器端口。临时地址重启后可能变化。</p></div><span id="tunnelBadge" class="pill gray">未启动</span></div>
         <div class="addr" id="externalAddr">尚未生成</div>
-        <div class="row" style="margin-bottom:10px"><input id="namedHost" placeholder="固定地址，如 gateway.yixiulab.com" style="min-width:260px"><input id="namedToken" placeholder="Cloudflare Tunnel 令牌" style="min-width:260px"><button id="namedStart" class="btn primary">保存并启动固定地址</button></div>
+        <div class="row" style="margin-bottom:10px"><input id="namedHost" placeholder="固定地址，如 gateway.example.com" style="min-width:260px"><input id="namedToken" placeholder="Cloudflare Tunnel 令牌" style="min-width:260px"><button id="namedStart" class="btn primary">保存并启动固定地址</button></div>
         <div class="row"><button id="tunnelStart" class="btn primary">生成临时地址</button><button id="tunnelReset" class="btn soft">重置地址</button><button id="tunnelStop" class="btn danger">停止</button><button id="copyAddr" class="btn soft">复制填写信息</button></div>
-        <p class="hint">“保存并启动固定地址”：保存固定域名和 Cloudflare Tunnel 令牌并启动固定隧道，域名与令牌必须配对（域名已加到同一 Cloudflare 账号、隧道里二级域名指向 localhost:3427）。外网访问必须填网关令牌；不填会被拒绝。</p>
+        <details class="tunnel-doc" open>
+          <summary>固定地址说明：域名和令牌是什么意思</summary>
+          <ol>
+            <li><strong>固定地址</strong>是你自己的域名二级域名，例如 gateway.example.com。软件里填 https://gateway.example.com/v1，以后不用改地址。</li>
+            <li><strong>Tunnel 令牌</strong>是 Cloudflare 隧道给这台电脑的通行证，不是网关令牌，也不是 Account ID。它证明这台电脑有权接这个域名。</li>
+            <li>先把域名加到同一个 Cloudflare 账号并激活，再在 Zero Trust 里建 Named Tunnel，把公共主机名指向 http://localhost:3427。</li>
+            <li>把隧道给的长令牌填到上面，域名和令牌必须配对。点“保存并启动固定地址”后，外网访问仍要填 Gateway 的网关令牌。</li>
+          </ol>
+          <p><a href="https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/" target="_blank" rel="noopener">Cloudflare Tunnel 官方文档</a></p>
+        </details>
       </div>
     </section>
 
     <section id="sheet" class="section">
       <div class="panel">
         <h2>Google 表格导入</h2>
-        <p class="hint">表格列名可用 provider、model、key、baseUrl、label。表格需设为“知道链接的人可查看”。Key 只导入到本机，不上传到我们的服务器。</p>
+        <p class="hint">表格只要两列：A 列名字或序号，B 列 Key。导入时只识别 B 列，A 列只作备注；Cloudflare 新账号可在 A 列名字里带上账号 ID。表格需设为“知道链接的人可查看”。</p>
+        <div class="sheet-example"><table><thead><tr><th>A列 名字</th><th>B列 Key</th></tr></thead><tbody><tr><td>1</td><td>nvapi-...</td></tr><tr><td>2</td><td>...</td></tr></tbody></table></div>
         <label>表格链接<input id="sheetUrl" placeholder="粘贴 Google Sheets 链接"></label>
         <button id="sheetBtn" class="btn primary">从表格读取 Key</button>
         <div id="sheetResult" class="result"></div>
