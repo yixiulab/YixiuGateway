@@ -30,7 +30,7 @@ async function load(){
     $('tokenState').textContent=state.gatewayToken||'尚未生成';
     $('requestSummary').textContent='今日 '+state.totals.todayCalls+' 次 · 成功 '+state.totals.todayOk+' 次';
     document.querySelectorAll('.modeBtn').forEach(b=>b.classList.toggle('active', b.dataset.mode===state.routingMode));
-    $('modeLabel').textContent=state.routingMode==='balanced'?'智能均衡':'顺序模式';
+    if($('modeLabel')) $('modeLabel').textContent=state.routingMode==='balanced'?'智能均衡':'顺序模式';
     const modeText=state.routingMode==='balanced'?'智能均衡：按额度、健康和速度分摊，不逮着新 Key 一直跑。':'顺序模式：主力优先，失败才切换。';
     if($('modeDesc')) $('modeDesc').textContent=modeText;
     if($('modeDescKeys')) $('modeDescKeys').textContent=modeText;
@@ -38,7 +38,7 @@ async function load(){
   }catch(e){ $('sideStatus').innerHTML='<span class="dot"></span>未连接'; toast('网关未连接：'+e.message); }
 }
 function renderQuota(){
-  const wrap=$('quotaList'); wrap.innerHTML='';
+  const wrap=$('quotaList'); if(!wrap) return; wrap.innerHTML='';
   const rank=id=>id==='nvidia'?0:id==='cohere'?1:id.startsWith('cloudflare')?2:3;
   const sorted=state.providers.slice().sort((a,b)=>rank(a.id)-rank(b.id));
   const cf=sorted.filter(p=>p.id.startsWith('cloudflare'));
@@ -60,9 +60,15 @@ function renderQuota(){
 }
 function renderProviders(){
   const wrap=$('providers'); wrap.innerHTML='';
-  let cfHeadDone=false;
+  const display=[]; let cfGroup=null;
   for(const p of state.providers){
-    if(p.id.startsWith('cloudflare')&&!cfHeadDone){ cfHeadDone=true; const h=document.createElement('div'); h.style.marginTop='18px'; h.innerHTML='<strong style="font-size:17px">Cloudflare（多个账号）</strong><div class="muted">每个账号的调用地址不同，Key 只能配自己的账号，所以分开列；模型已按全局统一。</div>'; wrap.appendChild(h); }
+    if(p.id.startsWith('cloudflare')){
+      if(!cfGroup){ cfGroup={id:'cloudflare-group',name:'Cloudflare',models:p.models.slice(),keys:[],today:{calls:0,tokens:0}}; display.push(cfGroup); }
+      cfGroup.today.calls+=(p.today.calls||0); cfGroup.today.tokens+=(p.today.tokens||0);
+      for(const k of p.keys) cfGroup.keys.push(Object.assign({},k,{_pid:p.id,_pname:p.name}));
+    } else display.push(p);
+  }
+  for(const p of display){
     const div=document.createElement('div'); div.className='provider'; div.dataset.providerId=p.id;
     const pmk=p.id.startsWith('cloudflare')?['CF','cloudflare']:p.id==='nvidia'?['N','nvidia']:p.id==='cohere'?['C','cohere']:p.id==='vertex'?['V','vertex']:['G','gemini'];
     div.innerHTML=`<div class="provider-top"><div style="display:flex;gap:12px;align-items:flex-start"><span class="brand-mark ${pmk[1]}">${pmk[0]}</span><span class="dragHandle" draggable="true" title="按住拖动调整供应商顺序">☰</span><div><h3>${esc(p.name)}</h3><div class="models">${esc(p.models.join(' · '))}</div><div class="muted">今日 ${fmt(p.today.calls)} 次 · Tokens ${fmt(p.today.tokens)} · 顺序模式可拖动 Key 行调整先后</div></div></div><span class="pill ${p.keys.some(k=>k.status.code==='ok')?'green':'gray'}">${p.keys.length} 个 Key</span>${p.keys.length?'':'<button class="btn danger small delProvider">删除供应商</button>'}</div>`;
@@ -73,16 +79,17 @@ function renderProviders(){
     const tbody=document.createElement('tbody');
     if(!p.keys.length){ tbody.innerHTML='<tr><td colspan="5" class="muted">还没有 Key，在下方添加，或从 Google 表格导入。</td></tr>'; }
     for(const k of p.keys){
-      const tr=document.createElement('tr'); tr.draggable=true; tr.dataset.keyId=k.id; tr.title='拖动调整顺序';
-      tr.innerHTML=`<td><strong>${esc(k.label)}</strong><div class="muted mono">${esc(k.masked)} · ${esc(k.source)}</div></td><td><span class="pill ${k.status.color}"><span class="dot"></span>${esc(k.status.label)}</span><div class="muted">${esc(k.lastError||'')}</div></td><td>${fmt(k.today.calls)} 次<div class="muted">成功 ${fmt(k.today.ok)} · Tokens ${fmt(k.today.tokens)}</div></td><td><label class="switch"><input type="checkbox" ${k.enabled?'checked':''}><span class="slider"></span></label></td><td><button class="btn ghost small up">上移</button> <button class="btn ghost small down">下移</button> <button class="btn soft small test">测试</button> <button class="btn danger small del">删除</button></td>`;
-      tr.querySelector('input').addEventListener('change', async e=>{ await api('/api/keys',{action:'toggle',providerId:p.id,keyId:k.id,enabled:e.target.checked}); toast('已更新'); load(); });
-      tr.querySelector('.up').addEventListener('click', async ()=>{ const prev=tr.previousElementSibling; if(prev) tbody.insertBefore(tr,prev); await saveOrder(p.id,tbody); });
-      tr.querySelector('.down').addEventListener('click', async ()=>{ const next=tr.nextElementSibling; if(next) tbody.insertBefore(next,tr); await saveOrder(p.id,tbody); });
+      const pid=k._pid||p.id;
+      const tr=document.createElement('tr'); tr.draggable=true; tr.dataset.keyId=k.id; tr.dataset.providerId=pid; tr.title='拖动调整顺序';
+      tr.innerHTML=`<td><strong>${esc(k.label)}</strong><div class="muted mono">${esc(k.masked)} · ${esc(k.source)}${k._pname?' · '+esc(k._pname):''}</div></td><td><span class="pill ${k.status.color}"><span class="dot"></span>${esc(k.status.label)}</span><div class="muted">${esc(k.lastError||'')}</div></td><td>${fmt(k.today.calls)} 次<div class="muted">成功 ${fmt(k.today.ok)} · Tokens ${fmt(k.today.tokens)}</div></td><td><label class="switch"><input type="checkbox" ${k.enabled?'checked':''}><span class="slider"></span></label></td><td><button class="btn ghost small up">上移</button> <button class="btn ghost small down">下移</button> <button class="btn soft small test">测试</button> <button class="btn danger small del">删除</button></td>`;
+      tr.querySelector('input').addEventListener('change', async e=>{ await api('/api/keys',{action:'toggle',providerId:pid,keyId:k.id,enabled:e.target.checked}); toast('已更新'); load(); });
+      tr.querySelector('.up').addEventListener('click', async ()=>{ const prev=tr.previousElementSibling; if(prev&&prev.dataset.providerId===pid) tbody.insertBefore(tr,prev); await saveOrder(pid,tbody); });
+      tr.querySelector('.down').addEventListener('click', async ()=>{ const next=tr.nextElementSibling; if(next&&next.dataset.providerId===pid) tbody.insertBefore(next,tr); await saveOrder(pid,tbody); });
       tr.addEventListener('dragstart', e=>{ tr.classList.add('dragging'); e.dataTransfer.effectAllowed='move'; });
-      tr.addEventListener('dragend', async ()=>{ tr.classList.remove('dragging'); await saveOrder(p.id,tbody); });
-      tr.addEventListener('dragover', e=>{ e.preventDefault(); const dragging=tbody.querySelector('.dragging'); if(dragging&&dragging!==tr){ const rect=tr.getBoundingClientRect(); const after=(e.clientY-rect.top)>rect.height/2; tbody.insertBefore(dragging, after?tr.nextSibling:tr); } });
-      tr.querySelector('.test').addEventListener('click', async ()=>{ toast('正在测试 '+k.label); try{ const r=await api('/api/keys/test',{providerId:p.id,keyId:k.id}); toast(r.ok?'测试通过':'测试返回 '+r.status); }catch(e){ toast(e.message); } load(); });
-      tr.querySelector('.del').addEventListener('click', async ()=>{ if(!confirm('删除这个 Key？')) return; await api('/api/keys',{action:'delete',providerId:p.id,keyId:k.id}); toast('已删除'); load(); });
+      tr.addEventListener('dragend', async ()=>{ tr.classList.remove('dragging'); await saveOrder(pid,tbody); });
+      tr.addEventListener('dragover', e=>{ e.preventDefault(); const dragging=tbody.querySelector('.dragging'); if(dragging&&dragging!==tr&&dragging.dataset.providerId===pid){ const rect=tr.getBoundingClientRect(); const after=(e.clientY-rect.top)>rect.height/2; tbody.insertBefore(dragging, after?tr.nextSibling:tr); } });
+      tr.querySelector('.test').addEventListener('click', async ()=>{ toast('正在测试 '+k.label); try{ const r=await api('/api/keys/test',{providerId:pid,keyId:k.id}); toast(r.ok?'测试通过':'测试返回 '+r.status); }catch(e){ toast(e.message); } load(); });
+      tr.querySelector('.del').addEventListener('click', async ()=>{ if(!confirm('删除这个 Key？')) return; await api('/api/keys',{action:'delete',providerId:pid,keyId:k.id}); toast('已删除'); load(); });
       tbody.appendChild(tr);
     }
     table.appendChild(tbody); div.appendChild(table); wrap.appendChild(div);
