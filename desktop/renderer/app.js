@@ -34,7 +34,7 @@ async function load(){
     const modeText=state.routingMode==='balanced'?'智能均衡：按额度、健康和速度分摊，不逮着新 Key 一直跑。':'顺序模式：主力优先，失败才切换。';
     if($('modeDesc')) $('modeDesc').textContent=modeText;
     if($('modeDescKeys')) $('modeDescKeys').textContent=modeText;
-    renderQuota(); renderProviders(); renderRecent(); renderHistory(); renderGlobalModels();
+    renderQuota(); renderProviders(); renderRecent(); renderHistory(); renderGlobalModels(); renderCompanyCards();
   }catch(e){ $('sideStatus').innerHTML='<span class="dot"></span>未连接'; toast('网关未连接：'+e.message); }
 }
 function renderQuota(){
@@ -56,6 +56,23 @@ function renderQuota(){
     const div=document.createElement('div'); div.className='quota-card';
     div.innerHTML=`<strong>${esc(title)}</strong><div class="muted">${esc(q.label)}</div><div style="font-size:22px;font-weight:800;margin-top:8px">${fmt(q.used)}${q.total? ' / '+fmt(q.total):''}</div><div class="muted">${esc(q.unit||'')}${q.remaining!=null?' · 剩余约 '+fmt(q.remaining):''}</div><div class="bar"><div class="fill ${pct>80?'warn':''}" style="width:${pct}%"></div></div><div class="muted" style="margin-top:8px">今日成功 ${fmt(p.today.ok)} · 失败 ${fmt(p.today.fail)}</div>${keyLines}`;
     wrap.appendChild(div);
+  }
+}
+function renderCompanyCards(){
+  const wrap=$('companyCards'); if(!wrap) return; wrap.innerHTML='';
+  const groups=[]; const byKey={};
+  for(const p of state.providers){
+    const fam=p.id.startsWith('cloudflare')?'cloudflare':p.id;
+    if(!byKey[fam]){ byKey[fam]={fam,name:fam==='cloudflare'?'Cloudflare':p.name,keys:0,calls:0,ok:false}; groups.push(byKey[fam]); }
+    const g=byKey[fam]; g.keys+=p.keys.length; g.calls+=(p.today.calls||0); if(p.keys.some(k=>k.status.code==='ok')) g.ok=true;
+  }
+  const marks={nvidia:['N','nvidia'],cohere:['C','cohere'],cloudflare:['CF','cloudflare'],vertex:['V','vertex'],gemini:['G','gemini']};
+  for(const g of groups){
+    const m=marks[g.fam]||['G','gemini'];
+    const d=document.createElement('div'); d.className='company-card';
+    d.innerHTML=`<div class="company-head"><span class="brand-mark ${m[1]}">${m[0]}</span><strong>${esc(g.name)}</strong><span class="pill ${g.ok?'green':'gray'}"><span class="dot"></span>${g.ok?'已连接':'未连接'}</span></div><div class="company-stats"><div><span>Key 数量</span><strong>${fmt(g.keys)}</strong></div><div><span>今日调用</span><strong>${fmt(g.calls)}</strong></div></div><button class="btn soft manageBtn">去 Key 池管理</button>`;
+    d.querySelector('.manageBtn').addEventListener('click',()=>showSection('keys'));
+    wrap.appendChild(d);
   }
 }
 function renderProviders(){
