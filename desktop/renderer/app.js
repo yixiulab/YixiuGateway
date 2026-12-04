@@ -27,7 +27,7 @@ async function load(){
     $('sheetUrl').value=state.sheetUrl||'';
     if(document.activeElement!==$('fixedUrlInput')) $('fixedUrlInput').value=state.fixedUrl||(state.tunnel.url?state.tunnel.url+'/v1':'');
     $('tokenState').textContent=state.gatewayToken||'尚未生成';
-    const presets=[{id:'nvidia',name:'NVIDIA'},{id:'cohere',name:'Cohere'},{id:'cloudflare',name:'Cloudflare'},{id:'gemini',name:'Gemini'},{id:'openrouter',name:'OpenRouter'},{id:'groq',name:'Groq'},{id:'custom',name:'自定义'}]; const seen=new Set(); $('providerList').innerHTML=''; for(const x of [...state.providers,...presets]){ if(seen.has(x.id)) continue; seen.add(x.id); const o=document.createElement('option'); o.value=x.id; o.label=x.name; $('providerList').appendChild(o); }
+    const presets=[{id:'nvidia',name:'NVIDIA'},{id:'cohere',name:'Cohere'},{id:'cloudflare',name:'Cloudflare'},{id:'gemini',name:'Gemini'},{id:'vertex',name:'Vertex AI'},{id:'openrouter',name:'OpenRouter'},{id:'groq',name:'Groq'},{id:'custom',name:'自定义'}]; const seen=new Set(); $('providerList').innerHTML=''; for(const x of [...state.providers,...presets]){ if(seen.has(x.id)) continue; seen.add(x.id); const o=document.createElement('option'); o.value=x.id; o.label=x.name; $('providerList').appendChild(o); }
     $('requestSummary').textContent='今日 '+state.totals.todayCalls+' 次 · 成功 '+state.totals.todayOk+' 次';
     document.querySelectorAll('.modeBtn').forEach(b=>b.classList.toggle('active', b.dataset.mode===state.routingMode));
     $('modeLabel').textContent=state.routingMode==='balanced'?'均衡模式（轮转分摊）':'顺序模式（按顺序逐个尝试）';
