@@ -99,3 +99,10 @@ td{font-size:15px}
 .tutorial-card{padding:20px}
 body.dark .company-card{background:#101c2f;border-color:#24344d}
 body.dark .company-stats span{color:#9fb0c3}
+/* v4.1.36 title alignment + company switch */
+.famBrand strong{white-space:nowrap}
+.company-head strong{white-space:nowrap}
+.company-switch{display:flex;align-items:center;justify-content:space-between;border-top:1px solid #e8eef7;padding-top:14px}
+.company-switch span{font-weight:750;color:#344054}
+body.dark .company-switch{border-color:#24344d}
+body.dark .company-switch span{color:#d7e3f2}
