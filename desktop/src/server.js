@@ -17,20 +17,20 @@ const PRICES = {
   '@cf/qwen/qwen3.8-27b': { input: 33333, output: 200000 }
 };
 const KNOWN = {
-  nvidia: { name: 'NVIDIA', baseUrl: 'https://integrate.api.nvidia.com/v1', models: ['nvidia/nemotron-3.5-super-vl-120b-a12b'] },
+  nvidia: { name: 'NVIDIA', baseUrl: 'https://integrate.api.nvidia.com/v1', models: ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'mistralai/mistral-large-4-1t-a52b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'stepfun-ai/step-5-preview', 'minimaxai/minimax-m3.1-flash'] },
   cohere: { name: 'Cohere', baseUrl: 'https://api.cohere.ai/compatibility/v1', models: ['command-a-03-2025'] },
   cloudflare: { name: 'Cloudflare', baseUrl: '', models: ['@cf/openai/gpt-oss-20b', '@cf/meta/llama-4-scout-17b-16e-instruct'] },
   groq: { name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', models: [] },
   openrouter: { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', models: ['openrouter/free'] },
-  gemini: { name: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', models: ['gemini-3.1-flash-lite'] },
-  vertex: { name: 'Vertex AI', baseUrl: 'https://aiplatform.googleapis.com/v1', models: ['gemini-3.1-flash-lite'] }
+  gemini: { name: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', models: ['gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite'] },
+  vertex: { name: 'Vertex AI', baseUrl: 'https://aiplatform.googleapis.com/v1', models: ['gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview'] }
 };
 const MODEL_CATALOG = [
-  { key: 'nvidia', label: 'NVIDIA', match: id => id === 'nvidia', models: ['nvidia/nemotron-3.5-super-vl-120b-a12b'] },
+  { key: 'nvidia', label: 'NVIDIA', match: id => id === 'nvidia', models: ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'mistralai/mistral-large-4-1t-a52b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'stepfun-ai/step-5-preview', 'minimaxai/minimax-m3.1-flash'] },
   { key: 'cohere', label: 'Cohere', match: id => id === 'cohere', models: ['command-a-03-2025'] },
   { key: 'cloudflare', label: 'Cloudflare（全部账号）', match: id => id.startsWith('cloudflare'), models: ['@cf/openai/gpt-oss-20b', '@cf/meta/llama-4-scout-17b-16e-instruct'] },
-  { key: 'vertex', label: 'Vertex AI', match: id => id === 'vertex', models: ['gemini-3.1-flash-lite'] },
-  { key: 'gemini', label: 'Gemini（AI Studio 免费）', match: id => id === 'gemini', models: ['gemini-3.1-flash-lite'] }
+  { key: 'vertex', label: 'Vertex AI', match: id => id === 'vertex', models: ['gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview'] },
+  { key: 'gemini', label: 'Gemini（AI Studio 免费）', match: id => id === 'gemini', models: ['gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite'] }
 ];
 function familyOfProviderId(pid) { const f = MODEL_CATALOG.find(x => x.match(String(pid || ''))); return f ? f.key : String(pid || ''); }
 function catalogFor(pid) { return MODEL_CATALOG.find(x => x.match(String(pid || ''))) || null; }
