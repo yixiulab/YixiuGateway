@@ -22,7 +22,8 @@ const KNOWN = {
   cloudflare: { name: 'Cloudflare', baseUrl: '', models: ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/meta/llama-3.2-3b-instruct'] },
   groq: { name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', models: [] },
   openrouter: { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', models: ['openrouter/free'] },
-  gemini: { name: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', models: ['gemini-3.1-flash-lite'] }
+  gemini: { name: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', models: ['gemini-3.1-flash-lite'] },
+  vertex: { name: 'Vertex AI', baseUrl: 'https://aiplatform.googleapis.com/v1', models: ['gemini-3.1-flash-lite'] }
 };
 
 let cfg = null;
@@ -273,6 +274,7 @@ function quotaFor(p, stats) {
   if (p.id.startsWith('cloudflare')) { const used = Math.round(s.neurons || 0); return { label: '今日 Neurons 估算', used, total: 10000, remaining: Math.max(0, 10000 - used), unit: 'Neurons', percent: Math.min(100, Math.round(used / 100)) }; }
   if (p.id === 'cohere') { const n = Math.max(1, p.keys.filter(k => k.value).length); const total = 1000 * n; return { label: '本月调用（' + n + ' 把 Key 合计）', used: s.monthCalls || 0, total, remaining: Math.max(0, total - (s.monthCalls || 0)), unit: '次', percent: Math.min(100, Math.round((s.monthCalls || 0) * 100 / total)) }; }
   if (p.id === 'nvidia') return { label: '速率上限约 40 次/分钟', used: s.calls || 0, total: null, unit: '今日调用', percent: null };
+  if (p.id === 'vertex') return { label: 'Vertex 试用额度（以控制台为准）', used: s.calls || 0, total: null, unit: '今日调用', percent: null };
   return { label: '今日调用', used: s.calls || 0, total: null, unit: '次', percent: null };
 }
 function publicState() {
@@ -309,7 +311,7 @@ async function fetchProviderModels(providerId) {
   const p = providerById(providerId); if (!p) throw new Error('供应商不存在');
   const k = (p.keys || []).find(x => x.value && x.enabled !== false) || (p.keys || []).find(x => x.value);
   let ids = [];
-  if (p.baseUrl && k) {
+  if (p.baseUrl && k && !isVertex(p)) {
     try {
       const r = await fetchJson(upstreamUrl(p.baseUrl, '/models'), { method: 'GET', headers: { Authorization: 'Bearer ' + k.value }, timeout: 30000 });
       const arr = (r.json && (r.json.data || r.json.models)) || [];
@@ -323,6 +325,7 @@ async function fetchProviderModels(providerId) {
     cohere: ['command-a-03-2025'],
     cloudflare: ['@cf/openai/gpt-oss-20b', '@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/meta/llama-3.2-3b-instruct'],
     gemini: ['gemini-3.1-flash-lite'],
+    vertex: ['gemini-3.1-flash-lite'],
     openrouter: ['openrouter/free']
   };
   const rec = RECOMMENDED[p.id] || (p.id.startsWith('cloudflare') ? RECOMMENDED.cloudflare : []);
@@ -354,13 +357,48 @@ async function presetModels(providerId, preset) {
   if (!pick.length && models.length) pick = [models[0].id];
   return applyModels(providerId, pick);
 }
+function isVertex(p) { return !!p && (p.id === 'vertex' || /aiplatform\.googleapis\.com/.test(p.baseUrl || '')); }
+function msgText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) return content.map(x => typeof x === 'string' ? x : (x && (x.text || x.content)) || '').join('');
+  return String(content || '');
+}
+function toVertexBody(body, model) {
+  const system = (body.messages || []).filter(m => m.role === 'system').map(m => msgText(m.content)).filter(Boolean).join('\n\n');
+  const contents = (body.messages || []).filter(m => m.role !== 'system').map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: msgText(m.content) }] }));
+  const out = { contents, generationConfig: { maxOutputTokens: body.max_tokens || 8192 } };
+  if (system) out.systemInstruction = { parts: [{ text: system }] };
+  if (typeof body.temperature === 'number') out.generationConfig.temperature = body.temperature;
+  return out;
+}
+function fromVertexResponse(json, model) {
+  const cand = json && json.candidates && json.candidates[0];
+  const parts = (cand && cand.content && cand.content.parts) || [];
+  const text = parts.map(x => x.text || '').join('');
+  const usage = (json && json.usageMetadata) || {};
+  return {
+    id: 'chatcmpl-vertex', object: 'chat.completion', created: Math.floor(Date.now() / 1000), model,
+    choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: cand && cand.finishReason === 'MAX_TOKENS' ? 'length' : 'stop' }],
+    usage: { prompt_tokens: usage.promptTokenCount || 0, completion_tokens: usage.candidatesTokenCount || 0, total_tokens: usage.totalTokenCount || 0 }
+  };
+}
+async function callChatUpstream(provider, keyValue, upstreamBody, timeout) {
+  if (isVertex(provider)) {
+    const model = String(upstreamBody.model || '').replace(/^google\//, '');
+    const url = upstreamUrl(provider.baseUrl || KNOWN.vertex.baseUrl, '/publishers/google/models/' + model + ':generateContent');
+    const r = await fetchJson(url, { method: 'POST', headers: { 'x-goog-api-key': keyValue }, body: toVertexBody(upstreamBody, model), timeout });
+    if (r.status >= 200 && r.status < 300 && r.json) { const conv = fromVertexResponse(r.json, model); return { status: r.status, text: JSON.stringify(conv), json: conv }; }
+    return r;
+  }
+  return fetchJson(upstreamUrl(provider.baseUrl, '/chat/completions'), { method: 'POST', headers: { Authorization: 'Bearer ' + keyValue }, body: upstreamBody, timeout });
+}
 async function testKey(providerId, keyId) {
   const p = providerById(providerId); const k = keyById(providerId, keyId);
   if (!p || !k) throw new Error('找不到这个 Key');
   const model = (cfg.routes.find(r => r.provider === providerId) || {}).model || p.models[0];
   if (!model) throw new Error('这个供应商还没设置模型');
   const started = Date.now();
-  const r = await fetchJson(upstreamUrl(p.baseUrl, '/chat/completions'), { method: 'POST', headers: { Authorization: 'Bearer ' + k.value }, body: { model, messages: [{ role: 'user', content: 'Reply OK' }], max_tokens: 32 }, timeout: 60000 });
+  const r = await callChatUpstream(p, k.value, { model, messages: [{ role: 'user', content: 'Reply OK' }], max_tokens: 32 }, 60000);
   const latencyMs = Date.now() - started;
   k.state = k.state || {}; k.state.lastStatus = r.status; k.state.lastCheckedAt = nowIso(); k.state.lastError = r.status >= 200 && r.status < 300 ? '' : ('HTTP ' + r.status);
   if (r.status === 429) markLimited(k); else if (r.status >= 200 && r.status < 300 && k.state.autoDisabled) { k.state.autoDisabled = false; k.state.cooldownUntil = ''; k.state.nextRetestAt = ''; k.enabled = true; }
@@ -400,15 +438,15 @@ async function handleChat(req, res, body) {
         if (['off', 'none', 'minimal'].includes(eff)) delete upstreamBody.reasoning_effort;
         else if (c.provider.id === 'nvidia') delete upstreamBody.reasoning_effort;
       }
-      let r = await fetchJson(upstreamUrl(c.provider.baseUrl, '/chat/completions'), { method: 'POST', headers: { Authorization: 'Bearer ' + c.key.value }, body: upstreamBody, timeout: 180000 });
+      let r = await callChatUpstream(c.provider, c.key.value, upstreamBody, 180000);
       const emptyLength = resp => { try { const ch = resp.json && resp.json.choices && resp.json.choices[0]; const content = ch && ch.message && ch.message.content; return ch && ch.finish_reason === 'length' && !String(content || '').trim(); } catch { return false; } };
       if (r.status === 422 && /reasoning_effort/i.test(r.text || '')) {
         delete upstreamBody.reasoning_effort;
-        r = await fetchJson(upstreamUrl(c.provider.baseUrl, '/chat/completions'), { method: 'POST', headers: { Authorization: 'Bearer ' + c.key.value }, body: upstreamBody, timeout: 180000 });
+        r = await callChatUpstream(c.provider, c.key.value, upstreamBody, 180000);
       }
       if (r.status >= 200 && r.status < 300 && emptyLength(r)) {
         upstreamBody.max_tokens = Math.max((upstreamBody.max_tokens || 8192) * 2, 16384);
-        r = await fetchJson(upstreamUrl(c.provider.baseUrl, '/chat/completions'), { method: 'POST', headers: { Authorization: 'Bearer ' + c.key.value }, body: upstreamBody, timeout: 180000 });
+        r = await callChatUpstream(c.provider, c.key.value, upstreamBody, 180000);
       }
       const latencyMs = Date.now() - started;
       const ok = r.status >= 200 && r.status < 300;
