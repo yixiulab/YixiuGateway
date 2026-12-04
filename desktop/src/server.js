@@ -338,8 +338,8 @@ function usageStats() {
     if (day === today) {
       totalToday++; if (e.ok) okToday++;
       const tokens = (e.promptTokens || 0) + (e.completionTokens || 0); tokensToday += tokens;
-      if (e.latencyMs) { latencySum += e.latencyMs; latencyCount++; }
-      for (const s of [ks, ps, ms]) { s.calls++; if (e.ok) s.ok++; else s.fail++; s.tokens += tokens; if (e.latencyMs) { s.latencySum += e.latencyMs; s.latencyCount++; } }
+      if (e.ok && e.latencyMs) { latencySum += e.latencyMs; latencyCount++; }
+      for (const s of [ks, ps, ms]) { s.calls++; if (e.ok) s.ok++; else s.fail++; s.tokens += tokens; if (e.ok && e.latencyMs) { s.latencySum += e.latencyMs; s.latencyCount++; } }
       const price = PRICES[e.model]; if (price) { const n = ((e.promptTokens || 0) * price.input + (e.completionTokens || 0) * price.output) / 1000000; ks.neurons += n; ps.neurons += n; ms.neurons += n; }
     }
   }
