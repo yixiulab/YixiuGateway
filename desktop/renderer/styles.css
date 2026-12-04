@@ -75,3 +75,27 @@ body{background:#eef3f9}
 body.dark .sidebar{background:linear-gradient(180deg,#0a1a2e,#0d2138)}
 body.dark .famCard{background:#101c2f;border-color:#24344d}
 body.dark .add-panel{background:#0e2238;border-color:#2c4a6b}
+/* v4.1.35 sample-style polish */
+body{font-size:16px}
+.nav{display:flex;align-items:center;gap:12px}
+.nav svg{width:21px;height:21px;flex:0 0 auto}
+.topbar h1{font-weight:850;letter-spacing:.01em}
+.topbar p{font-size:15px}
+.panel h2{font-weight:850}
+.panel p,.hint{font-size:15px}
+.card{border-radius:22px}
+.famCard{padding:20px}
+.famBrand strong{font-size:22px}
+.company-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-bottom:16px}
+.company-card{background:#fff;border:1px solid #e3ecf6;border-radius:20px;padding:20px;box-shadow:0 8px 22px rgba(20,40,80,.05)}
+.company-head{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+.company-head strong{font-size:21px;flex:1}
+.company-stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+.company-stats span{display:block;color:#64748b;font-size:13px;font-weight:750}
+.company-stats strong{display:block;font-size:30px;margin-top:4px}
+.company-card .btn{width:100%;font-size:15px;padding:12px}
+.provider{box-shadow:0 8px 22px rgba(20,40,80,.04)}
+td{font-size:15px}
+.tutorial-card{padding:20px}
+body.dark .company-card{background:#101c2f;border-color:#24344d}
+body.dark .company-stats span{color:#9fb0c3}
