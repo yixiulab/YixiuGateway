@@ -66,8 +66,9 @@ let rr = 0;
 
 function id(prefix) { return prefix + '_' + crypto.randomBytes(5).toString('hex'); }
 function nowIso() { return new Date().toISOString(); }
-function todayKey(d = new Date()) { return d.toISOString().slice(0, 10); }
-function monthKey(d = new Date()) { return d.toISOString().slice(0, 7); }
+function todayKey(d = new Date()) { const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+function monthKey(d = new Date()) { return todayKey(d).slice(0, 7); }
+function localDayOf(ts) { const d = new Date(ts); return isNaN(d) ? '' : todayKey(d); }
 function maskKey(v) { if (!v) return ''; return v.length <= 8 ? '••••' : v.slice(0, 4) + '••••' + v.slice(-4); }
 function defaultConfig() {
   return {
@@ -123,11 +124,15 @@ function loadConfig() {
     saveConfig();
   }
 }
+let usageCache = { size: -1, mtime: 0, data: [] };
 function readUsage() {
   if (!fs.existsSync(usagePath)) return [];
+  const st = fs.statSync(usagePath);
+  if (st.size === usageCache.size && st.mtimeMs === usageCache.mtime) return usageCache.data;
   const lines = fs.readFileSync(usagePath, 'utf8').split(/\r?\n/).filter(Boolean);
   const out = [];
-  for (const line of lines.slice(-5000)) { try { out.push(JSON.parse(line)); } catch {} }
+  for (const line of lines) { try { out.push(JSON.parse(line)); } catch {} }
+  usageCache = { size: st.size, mtime: st.mtimeMs, data: out };
   return out;
 }
 function logUsage(e) { fs.mkdirSync(dataDir, { recursive: true }); fs.appendFileSync(usagePath, JSON.stringify(e) + '\n'); }
@@ -335,7 +340,7 @@ function usageStats() {
   const byKey = {}, byProvider = {}, byModel = {};
   let totalToday = 0, okToday = 0, tokensToday = 0, latencySum = 0, latencyCount = 0;
   for (const e of usage) {
-    const day = String(e.ts || '').slice(0, 10), mon = String(e.ts || '').slice(0, 7);
+    const day = localDayOf(e.ts), mon = day.slice(0, 7);
     const add = (obj, k) => { obj[k] = obj[k] || { calls: 0, ok: 0, fail: 0, tokens: 0, latencySum: 0, latencyCount: 0, monthCalls: 0, neurons: 0, lastAt: '', lastStatus: null }; return obj[k]; };
     const ks = add(byKey, e.keyId || ''), ps = add(byProvider, e.provider || ''), ms = add(byModel, (e.provider || '') + '/' + (e.model || ''));
     for (const s of [ks, ps, ms]) { if (mon === month) s.monthCalls++; s.lastAt = e.ts || s.lastAt; s.lastStatus = e.status; }
@@ -388,8 +393,9 @@ function publicState() {
   const quotaSummary = { cloudflare: { accounts: cfProviders.length, used: cfUsed, total: cfProviders.length * 10000, remaining: Math.max(0, cfProviders.length * 10000 - cfUsed) } };
   const recent = stats.usage.slice(-50).reverse().map(e => ({ ts: e.ts, provider: e.provider, model: e.model, keyId: e.keyId, status: e.status, ok: !!e.ok, latencyMs: e.latencyMs || null, promptTokens: e.promptTokens || 0, completionTokens: e.completionTokens || 0, tokens: (e.promptTokens || 0) + (e.completionTokens || 0), error: e.error || '' }));
   const byDay = {};
-  for (const e of stats.usage) { const d = String(e.ts || '').slice(0, 10); if (!d) continue; byDay[d] = byDay[d] || { date: d, calls: 0, ok: 0, fail: 0, tokens: 0 }; byDay[d].calls++; if (e.ok) byDay[d].ok++; else byDay[d].fail++; byDay[d].tokens += (e.promptTokens || 0) + (e.completionTokens || 0); }
-  const history = Object.values(byDay).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30);
+  for (const e of stats.usage) { const d = localDayOf(e.ts); if (!d) continue; byDay[d] = byDay[d] || { date: d, calls: 0, ok: 0, fail: 0, tokens: 0 }; byDay[d].calls++; if (e.ok) byDay[d].ok++; else byDay[d].fail++; byDay[d].tokens += (e.promptTokens || 0) + (e.completionTokens || 0); }
+  const history = [];
+  for (let i = 0; i < 30; i++) { const d = new Date(); d.setDate(d.getDate() - i); const key = todayKey(d); history.push(byDay[key] || { date: key, calls: 0, ok: 0, fail: 0, tokens: 0 }); }
   const modelCatalog = MODEL_CATALOG.map(f => {
     const members = cfg.providers.filter(p => f.match(p.id));
     const selected = [...new Set(members.flatMap(p => p.models || []))];
