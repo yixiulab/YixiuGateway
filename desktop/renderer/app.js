@@ -132,15 +132,23 @@ function renderGlobalModels(){
 }
 async function saveProviderOrder(wrap){ const providerIds=[...wrap.querySelectorAll('.provider[data-provider-id]')].map(x=>x.dataset.providerId); await api('/api/providers/reorder',{providerIds}); toast('供应商顺序已保存'); }
 async function saveOrder(providerId,tbody){ const keyIds=[...tbody.querySelectorAll('tr[data-key-id]')].map(x=>x.dataset.keyId); await api('/api/keys/reorder',{providerId,keyIds}); toast('顺序已保存'); }
+let historyExpanded=false;
 function renderHistory(){
   const wrap=$('history'); if(!wrap) return; wrap.innerHTML='';
   const rows=state.history||[];
   if(!rows.length){ wrap.innerHTML='<div><span>暂无历史</span><span>--</span></div>'; return; }
-  for(const h of rows){
+  const show=historyExpanded?rows:rows.slice(0,7);
+  for(const h of show){
     const d=document.createElement('div');
     const rate=h.calls?Math.round(h.ok*100/h.calls):100;
-    d.innerHTML=`<span>${esc(h.date)}<br><span class="muted">调用 ${fmt(h.calls)} · 成功 ${fmt(h.ok)} · 失败 ${fmt(h.fail)} · 成功率 ${rate}% · Tokens ${fmt(h.tokens)}</span></span><span class="pill ${rate>=90?'green':rate>=70?'yellow':'red'}">${rate}%</span>`;
+    d.innerHTML=`<span>${esc(h.date)}<br><span class="muted">调用 ${fmt(h.calls)} · 成功 ${fmt(h.ok)} · 失败 ${fmt(h.fail)} · 成功率 ${rate}% · Tokens ${fmt(h.tokens)}</span></span><span class="pill ${h.calls?(rate>=90?'green':rate>=70?'yellow':'red'):'gray'}">${h.calls?rate+'%':'--'}</span>`;
     wrap.appendChild(d);
+  }
+  if(rows.length>7){
+    const b=document.createElement('button'); b.className='btn soft'; b.style.marginTop='10px';
+    b.textContent=historyExpanded?'收起，只看最近 7 天':'展开最近 30 天';
+    b.addEventListener('click',()=>{ historyExpanded=!historyExpanded; renderHistory(); });
+    wrap.appendChild(b);
   }
 }
 function renderRecent(){
